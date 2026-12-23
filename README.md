@@ -10,6 +10,7 @@ A [Magento Open Source](https://github.com/magento/magento2) and Adobe Commerce 
 It takes Magento 2.4.7 or later, on PHP 8.2 or later.
 
 ```bash
+composer config repositories.internetdata vcs https://github.com/internetdata/magento-plugin
 composer require internetdata/module-order-check
 bin/magento module:enable InternetData_OrderCheck
 bin/magento setup:upgrade
