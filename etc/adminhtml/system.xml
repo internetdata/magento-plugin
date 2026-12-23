@@ -1,0 +1,85 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Config:etc/system_file.xsd">
+    <system>
+        <section id="internetdata_order_check" translate="label" type="text" sortOrder="900"
+                 showInDefault="1" showInWebsite="1" showInStore="1">
+            <label>InternetData Order Check</label>
+            <tab>sales</tab>
+            <resource>InternetData_OrderCheck::config</resource>
+            <group id="general" translate="label" type="text" sortOrder="10"
+                   showInDefault="1" showInWebsite="1" showInStore="1">
+                <label>General</label>
+                <field id="action" translate="label comment" type="select" sortOrder="10"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>What to Do with an Order That Matches</label>
+                    <source_model>InternetData\OrderCheck\Model\Config\Source\Action</source_model>
+                    <comment>Start with a note, and see on your orders what the rules would have caught.</comment>
+                </field>
+                <field id="api_key" translate="label comment" type="obscure" sortOrder="20"
+                       showInDefault="1" showInWebsite="1" showInStore="0">
+                    <label>API Key</label>
+                    <backend_model>Magento\Config\Model\Config\Backend\Encrypted</backend_model>
+                    <comment><![CDATA[Free, with no card, in the <a href="https://app.internetdata.io" target="_blank">InternetData console</a>.]]></comment>
+                </field>
+            </group>
+            <group id="rules" translate="label comment" type="text" sortOrder="20"
+                   showInDefault="1" showInWebsite="1" showInStore="1">
+                <label>Which Orders Match</label>
+                <comment>An order matches when any one of these does.</comment>
+                <field id="signals" translate="label comment" type="multiselect" sortOrder="10"
+                       showInDefault="1" showInWebsite="1" showInStore="1" canRestore="1">
+                    <label>Placed Through</label>
+                    <source_model>InternetData\OrderCheck\Model\Config\Source\Signals</source_model>
+                    <can_be_empty>1</can_be_empty>
+                    <comment><![CDATA[A free key answers Tor and privacy relays. The others take a <a href="https://internetdata.io/pricing" target="_blank">paid plan</a> that includes them.]]></comment>
+                </field>
+                <field id="billing_country" translate="label comment" type="select" sortOrder="20"
+                       showInDefault="1" showInWebsite="1" showInStore="1" canRestore="1">
+                    <label>From Another Country Than It's Billed To</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Answered on a free key. People also travel, so holding suits this better than refusing.</comment>
+                </field>
+                <field id="countries_mode" translate="label" type="select" sortOrder="30"
+                       showInDefault="1" showInWebsite="1" showInStore="1" canRestore="1">
+                    <label>By Country</label>
+                    <source_model>InternetData\OrderCheck\Model\Config\Source\CountriesMode</source_model>
+                </field>
+                <field id="countries" translate="label comment" type="multiselect" sortOrder="40"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Countries</label>
+                    <source_model>Magento\Directory\Model\Config\Source\Country</source_model>
+                    <can_be_empty>1</can_be_empty>
+                    <comment>Answered on a free key. With none chosen, no order matches by its country.</comment>
+                </field>
+                <field id="allowlist" translate="label comment" type="textarea" sortOrder="50"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Never Match</label>
+                    <backend_model>InternetData\OrderCheck\Model\Config\Backend\Allowlist</backend_model>
+                    <comment>An address, a range or a network on each line, such as 203.0.113.7, 2001:db8::/32 or AS15169.</comment>
+                </field>
+                <field id="fail_closed" translate="label comment" type="select" sortOrder="60"
+                       showInDefault="1" showInWebsite="1" showInStore="1" canRestore="1">
+                    <label>Match When a Check Fails</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>No lets an order through when the API can't be reached or your quota is used up.</comment>
+                </field>
+                <field id="message" translate="label comment" type="textarea" sortOrder="70"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Message for a Refused Order</label>
+                    <comment>Left empty, it says what was found, such as a VPN, and what to do about it.</comment>
+                </field>
+            </group>
+            <group id="network" translate="label" type="text" sortOrder="30"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Proxies in Front of This Store</label>
+                <field id="trusted_proxies" translate="label comment" type="textarea" sortOrder="10"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Trusted Proxies</label>
+                    <backend_model>InternetData\OrderCheck\Model\Config\Backend\Ranges</backend_model>
+                    <comment>An address or a range on each line. The buyer is the last address in X-Forwarded-For that isn't one of these, Cloudflare's, Fastly's or a private one.</comment>
+                </field>
+            </group>
+        </section>
+    </system>
+</config>

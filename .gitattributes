@@ -1,0 +1,4 @@
+# What Composer installs: the module, and none of what makes it.
+/.gitattributes export-ignore
+/.github export-ignore
+/scripts export-ignore

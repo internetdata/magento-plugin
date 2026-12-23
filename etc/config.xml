@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Store:etc/config.xsd">
+    <default>
+        <internetdata_order_check>
+            <general>
+                <action>off</action>
+                <api_key backend_model="Magento\Config\Model\Config\Backend\Encrypted"/>
+            </general>
+            <rules>
+                <signals>vpn,tor,pubproxy,resproxy,dcproxy,hosting</signals>
+                <countries_mode>block</countries_mode>
+                <billing_country>0</billing_country>
+                <fail_closed>0</fail_closed>
+            </rules>
+        </internetdata_order_check>
+    </default>
+</config>
