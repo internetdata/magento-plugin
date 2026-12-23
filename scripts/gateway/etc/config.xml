@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Store:etc/config.xsd">
+    <default>
+        <payment>
+            <internetdata_test>
+                <active>1</active>
+                <model>InternetDataTest\Gateway\Model\Method</model>
+                <payment_action>order</payment_action>
+                <title>Test payment service</title>
+            </internetdata_test>
+        </payment>
+    </default>
+</config>

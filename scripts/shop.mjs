@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 
 const [base, mode] = process.argv.slice(2);
 
+// What the store's own proxy says of an address, or, as an object, the headers of a buyer behind more than that.
+const from = (ip) => (typeof ip === 'string' ? { 'x-forwarded-for': ip } : ip);
 async function rest(method, path, body, { token, ip } = {}) {
     const res = await fetch(`${base}/rest/default/V1/${path}`, {
         method: method, body: body === undefined ? undefined : JSON.stringify(body),
-        headers: { 'content-type': 'application/json', ...(token === undefined ? {} : { authorization: `Bearer ${token}` }), ...(ip === undefined ? {} : { 'x-forwarded-for': ip }) },
+        headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }), ...from(ip) },
     });
     const text = await res.text();
     try {
@@ -19,11 +21,13 @@ const admin = (await rest('POST', 'integration/admin/token', { username: 'admin'
 assert.equal(typeof admin, 'string', JSON.stringify(admin));
 
 if (mode === 'prepare') {
-    const made = await rest('POST', 'products', { product: {
-        sku: 'mug', name: 'Mug', price: 10, status: 1, visibility: 4, type_id: 'simple', attribute_set_id: 4, weight: 1,
-        extension_attributes: { website_ids: [1], stock_item: { qty: 1000, is_in_stock: true } },
-    } }, { token: admin });
-    assert.equal(made.status, 200, JSON.stringify(made.body));
+    for (const [sku, type] of [['mug', 'simple'], ['ebook', 'virtual']]) {
+        const made = await rest('POST', 'products', { product: {
+            sku: sku, name: sku, price: 10, status: 1, visibility: 4, type_id: type, attribute_set_id: 4, weight: 1,
+            extension_attributes: { website_ids: [1], stock_item: { qty: 1000, is_in_stock: true } },
+        } }, { token: admin });
+        assert.equal(made.status, 200, JSON.stringify(made.body));
+    }
     process.exit(0);
 }
 
@@ -36,15 +40,34 @@ async function address(country) {
         ...(region === undefined ? {} : { region_id: Number(region.id), region_code: region.code, region: region.name }),
     };
 }
-/** An order placed from an address, answered with its ID or the refusal's message. */
-async function buy(ip, country = 'US', token) {
+/** A guest's cart, up to the last step. */
+async function fill(ip, { country = 'US', sku = 'mug' } = {}) {
     const to = await address(country);
     const cart = (await rest('POST', 'guest-carts', undefined, { ip: ip })).body;
-    await rest('POST', `guest-carts/${cart}/items`, { cartItem: { sku: 'mug', qty: 1, quote_id: cart } }, { ip: ip });
-    const shipped = await rest('POST', `guest-carts/${cart}/shipping-information`, { addressInformation: { shipping_address: to, billing_address: to, shipping_carrier_code: 'flatrate', shipping_method_code: 'flatrate' } }, { ip: ip });
-    assert.equal(shipped.status, 200, JSON.stringify(shipped.body));
-    const paid = await rest('POST', `guest-carts/${cart}/payment-information`, { email: 'buyer@example.com', paymentMethod: { method: 'checkmo' }, billingAddress: to }, { ip: ip, token: token });
+    await rest('POST', `guest-carts/${cart}/items`, { cartItem: { sku: sku, qty: 1, quote_id: cart } }, { ip: ip });
+    const shipping = {
+        shipping_address: to, billing_address: to, shipping_carrier_code: 'flatrate', shipping_method_code: 'flatrate',
+    };
+    const [step, body] = sku === 'mug'
+        ? ['shipping-information', { addressInformation: shipping }] : ['billing-address', { address: to }];
+    const filled = await rest('POST', `guest-carts/${cart}/${step}`, body, { ip: ip });
+    assert.equal(filled.status, 200, JSON.stringify(filled.body));
+    return { cart: cart, to: to };
+}
+/** An order placed from an address, answered with its ID or the refusal's message. */
+async function buy(ip, { token, pay = 'checkmo', ...what } = {}) {
+    const { cart, to } = await fill(ip, what);
+    const paid = await rest('POST', `guest-carts/${cart}/payment-information`, {
+        email: 'buyer@example.com', paymentMethod: { method: pay }, billingAddress: to,
+    }, { ip: ip, token: token });
     return paid.status === 200 ? { id: Number(paid.body) } : { refused: paid.body.message };
+}
+/** The test payment service's server, on a cloud network, calling the store back. */
+async function callback(path) {
+    const res = await fetch(`${base}/internetdata_test/callback/${path}`, { headers: from('185.65.134.1') });
+    const text = await res.text();
+    assert.equal(res.status, 200, text.slice(0, 600));
+    return JSON.parse(text);
 }
 async function graphql(query, ip) {
     const res = await fetch(`${base}/graphql`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip }, body: JSON.stringify({ query: query }) });
@@ -81,11 +104,23 @@ if (mode === 'refuse') {
     // What a buyer wrote into X-Forwarded-For before the proxy's own entry counts for nothing.
     assert.match((await buy('8.8.8.8, 185.65.134.1')).refused, /VPN/);
     assert.ok((await buy('185.65.134.1, 8.8.8.8')).id > 0);
-    // Cloudflare's edge in between, which the module knows.
-    assert.match((await buy('185.65.134.1, 173.245.48.7')).refused, /VPN/);
+    // Behind Cloudflare's edge, that is what Cloudflare says in a header of its own.
+    const edge = (forwarded, connecting) => ({ 'x-forwarded-for': `${forwarded}, 173.245.48.7`, 'cf-connecting-ip': connecting });
+    assert.match((await buy(edge('8.8.8.8', '185.65.134.1'))).refused, /VPN/);
+    assert.ok((await buy(edge('8.8.8.8', '8.8.8.8'))).id > 0);
     // A lookup that fails lets the order through, and an integration's orders have no buyer's address.
     assert.ok((await buy('45.33.32.9')).id > 0);
-    assert.ok((await buy('185.65.134.1', 'US', admin)).id > 0);
+    assert.ok((await buy('185.65.134.1', { token: admin })).id > 0);
+    // Nor has one that a payment service places once it's paid, which a refusal would lose.
+    const { cart } = await fill('185.65.134.1');
+    assert.equal((await rest('PUT', `guest-carts/${cart}/selected-payment-method`, { method: { method: 'checkmo' } })).status, 200);
+    const placed = await order((await callback(`place?cart=${cart}`)).id);
+    assert.deepEqual([placed.state, notes(placed)], ['new', []]);
+    // A refused order takes nothing out of stock.
+    const stock = async () => (await rest('GET', 'stockItems/mug', undefined, { token: admin })).body.qty;
+    const had = await stock();
+    assert.match((await buy('185.65.134.1')).refused, /VPN/);
+    assert.equal(await stock(), had);
     const made = await calls();
     assert.ok(made.every((call) => /^internetdata-magento\/\d+\.\d+\.\d+ internetdata-php\/\d/.test(call.agent)), made[0].agent);
     // Nothing of the buyer's, or of the order's, goes along.
@@ -93,10 +128,10 @@ if (mode === 'refuse') {
 }
 if (mode === 'rules') {
     // Refusing by a billing country that differs, by a country list, with a network never matched, and closed on failure.
-    assert.equal((await buy('81.2.69.142', 'US')).refused, 'Ask us.');
-    assert.ok((await buy('81.2.69.142', 'GB')).id > 0);
-    assert.equal((await buy('171.25.193.25', 'SE')).refused, 'Ask us.');
-    assert.ok((await buy('185.65.134.1', 'NL')).id > 0, 'AS39351 is never matched');
+    assert.equal((await buy('81.2.69.142', { country: 'US' })).refused, 'Ask us.');
+    assert.ok((await buy('81.2.69.142', { country: 'GB' })).id > 0);
+    assert.equal((await buy('171.25.193.25', { country: 'SE' })).refused, 'Ask us.');
+    assert.ok((await buy('185.65.134.1', { country: 'NL' })).id > 0, 'AS39351 is never matched');
     assert.equal((await buy('45.33.32.9')).refused, 'Ask us.');
 }
 if (mode === 'hold') {
@@ -112,6 +147,18 @@ if (mode === 'hold') {
     assert.equal(typeof (await rest('POST', `order/${id}/invoice`, { capture: true }, { token: admin })).body, 'string');
     assert.equal((await order(id)).state, 'processing');
     assert.equal((await order((await buy('8.8.8.8')).id)).state, 'new');
+    // One its buyer pays for afterwards stays open to the payment, and is held once that has come, before a virtual
+    // product's order is complete.
+    for (const [sku, waiting, released] of [['mug', 'new', 'processing'], ['ebook', 'pending_payment', 'complete']]) {
+        const later = await buy('185.65.134.1', { sku: sku, pay: 'internetdata_test' });
+        const open = await order(later.id);
+        assert.deepEqual([open.state, notes(open).length], [waiting, 1], sku);
+        await callback(`paid?order=${later.id}`);
+        assert.equal((await order(later.id)).state, 'holded', sku);
+        assert.equal((await rest('POST', `orders/${later.id}/unhold`, {}, { token: admin })).body, true);
+        const done = await order(later.id);
+        assert.deepEqual([done.state, done.total_due], [released, 0], sku);
+    }
 }
 if (mode === 'note') {
     const noted = await order((await buy('171.25.193.25')).id);

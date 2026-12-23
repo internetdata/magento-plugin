@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<!-- For scripts/e2e.sh alone: a payment service whose buyers pay on a page of its own, after the order or before it. -->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:Module/etc/module.xsd">
+    <module name="InternetDataTest_Gateway">
+        <sequence>
+            <module name="Magento_Payment"/>
+        </sequence>
+    </module>
+</config>

@@ -6,6 +6,7 @@
 "Refuse It","Refuse It"
 "Placed from One of These Countries","Placed from One of These Countries"
 "Placed from Any Other Country Than These","Placed from Any Other Country Than These"
+"InternetData: held for review.","InternetData: held for review."
 "a VPN","a VPN"
 Tor,Tor
 "a public proxy","a public proxy"
@@ -22,7 +23,6 @@ Tor,Tor
 "Your order can't be placed through a VPN, a proxy or Tor. Turn it off and try again.","Your order can't be placed through a VPN, a proxy or Tor. Turn it off and try again."
 "Your order can't be placed just now. Try again in a minute.","Your order can't be placed just now. Try again in a minute."
 "Your order can't be placed from where you are connecting. Contact us if you think that is wrong.","Your order can't be placed from where you are connecting. Contact us if you think that is wrong."
-"InternetData: held for review.","InternetData: held for review."
 "InternetData Order Check","InternetData Order Check"
 General,General
 "What to Do with an Order That Matches","What to Do with an Order That Matches"
@@ -46,4 +46,4 @@ Countries,Countries
 "Left empty, it says what was found, such as a VPN, and what to do about it.","Left empty, it says what was found, such as a VPN, and what to do about it."
 "Proxies in Front of This Store","Proxies in Front of This Store"
 "Trusted Proxies","Trusted Proxies"
-"An address or a range on each line. The buyer is the last address in X-Forwarded-For that isn't one of these, Cloudflare's, Fastly's or a private one.","An address or a range on each line. The buyer is the last address in X-Forwarded-For that isn't one of these, Cloudflare's, Fastly's or a private one."
+"An address or a range on each line, or fastly. The buyer is the last address in X-Forwarded-For that isn't one of these or a private one. Cloudflare is known already, and Fastly where it is Magento's page cache.","An address or a range on each line, or fastly. The buyer is the last address in X-Forwarded-For that isn't one of these or a private one. Cloudflare is known already, and Fastly where it is Magento's page cache."

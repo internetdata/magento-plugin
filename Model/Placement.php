@@ -1,0 +1,57 @@
+<?php
+
+declare(strict_types=1);
+
+namespace InternetData\OrderCheck\Model;
+
+use Magento\Authorization\Model\UserContextInterface;
+use Magento\Checkout\Model\Session;
+use Magento\Framework\App\Area;
+use Magento\Framework\App\Request\Http;
+use Magento\Framework\App\State;
+use Magento\LoginAsCustomerApi\Api\GetLoggedAsCustomerAdminIdInterface;
+use Magento\Quote\Model\Quote;
+use Psr\Log\LoggerInterface;
+
+/** Whether an order is being placed by its own buyer, from the buyer's address. */
+class Placement
+{
+    /** Where buyers check out. An order made in the admin or by a cron job has no buyer's address. */
+    private const AREAS = [Area::AREA_FRONTEND, Area::AREA_WEBAPI_REST, Area::AREA_WEBAPI_SOAP, Area::AREA_GRAPHQL];
+
+    /** Who calls the API in a buyer's place: an admin, or an integration such as a marketplace's. */
+    private const NOT_BUYERS = [UserContextInterface::USER_TYPE_ADMIN, UserContextInterface::USER_TYPE_INTEGRATION];
+
+    /** The checkout's own calls, a guest's and a customer's. */
+    private const CART_CALL = '#/V1/(?:guest-carts|carts/mine)/#i';
+
+    public function __construct(
+        private readonly State $state,
+        private readonly UserContextInterface $user,
+        private readonly GetLoggedAsCustomerAdminIdInterface $staff,
+        private readonly Session $session,
+        private readonly Http $request,
+        private readonly LoggerInterface $logger,
+    ) {
+    }
+
+    public function isByBuyer(Quote $quote): bool
+    {
+        $area = $this->state->getAreaCode();
+        if (!in_array($area, self::AREAS, true)
+            || in_array((int) $this->user->getUserType(), self::NOT_BUYERS, true)
+            || $this->staff->execute() > 0) {
+            return false;
+        }
+        if ($area === Area::AREA_GRAPHQL || $area === Area::AREA_WEBAPI_SOAP
+            || preg_match(self::CART_CALL, (string) $this->request->getServer('REQUEST_URI', '')) === 1
+            || (int) $this->session->getQuoteId() === (int) $quote->getId()) {
+            return true;
+        }
+        // Some payment services place the order from their own server once the buyer has paid. Its address says nothing
+        // of the buyer, and refusing it would leave a paid order missing.
+        $this->logger->info('InternetData: an order was placed for its buyer, by a payment service say, so where the '
+            . 'buyer is wasn\'t checked.');
+        return false;
+    }
+}

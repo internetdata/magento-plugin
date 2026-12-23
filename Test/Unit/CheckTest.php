@@ -11,14 +11,22 @@ use InternetData\Location;
 use InternetData\OrderCheck\Model\Buyer;
 use InternetData\OrderCheck\Model\Check;
 use InternetData\OrderCheck\Model\Lookup;
+use InternetData\OrderCheck\Model\Placement;
 use InternetData\OrderCheck\Model\Settings;
 use InternetData\OrderCheck\Model\Verdict;
 use InternetData\Result;
+use Magento\Authorization\Model\UserContextInterface;
+use Magento\Checkout\Model\Session;
+use Magento\Framework\App\CacheInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\Request\Http;
+use Magento\Framework\App\State;
 use Magento\Framework\Encryption\EncryptorInterface;
+use Magento\LoginAsCustomerApi\Api\GetLoggedAsCustomerAdminIdInterface;
+use Magento\Quote\Model\Quote;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
+use Psr\Log\NullLogger;
 
 class CheckTest extends TestCase
 {
@@ -37,12 +45,12 @@ class CheckTest extends TestCase
         return new Settings($config, $encryptor);
     }
 
-    private function buyer(Settings $settings, string $peer = '', string $forwarded = ''): Buyer
+    private function buyer(Settings $settings, string $peer = ''): Buyer
     {
         $request = $this->createStub(Http::class);
-        $request->method('getServer')->willReturnCallback(static function (string $name) use ($peer, $forwarded): string {
-            return ['REMOTE_ADDR' => $peer, 'HTTP_X_FORWARDED_FOR' => $forwarded][$name];
-        });
+        $request->method('getServer')->willReturnCallback(
+            static fn (string $name): string => $name === 'REMOTE_ADDR' ? $peer : '',
+        );
         return new Buyer($request, $settings);
     }
 
@@ -60,18 +68,23 @@ class CheckTest extends TestCase
     }
 
     /** @param array<string, string> $rules */
-    private function verdict(array $rules, ?Result $answer, string $billing = 'NL', string $peer = '185.65.134.1'): ?Verdict
-    {
+    private function verdict(
+        array $rules,
+        Result|\Throwable|null $answer,
+        string $billing = 'NL',
+        string $peer = '185.65.134.1',
+        bool $told = false,
+    ): ?Verdict {
         $values = ['general/api_key' => 'key'];
         foreach ($rules as $name => $value) {
             $values['rules/' . $name] = $value;
         }
         $settings = $this->settings($values);
         $lookup = $this->createStub(Lookup::class);
-        if ($answer === null) {
-            $lookup->method('find')->willThrowException($this->createStub(InternetDataException::class));
-        } else {
+        if ($answer instanceof Result) {
             $lookup->method('find')->willReturn($answer);
+        } else {
+            $lookup->method('find')->willThrowException($answer ?? $this->createStub(InternetDataException::class));
         }
         $this->logged = [];
         $logger = new class ($this->logged) extends AbstractLogger {
@@ -85,20 +98,71 @@ class CheckTest extends TestCase
                 $this->lines[] = $level . ' ' . $message;
             }
         };
-        return (new Check($settings, $this->buyer($settings, $peer), $lookup, $logger))->order($billing, 1);
+        $cache = $this->createStub(CacheInterface::class);
+        $cache->method('load')->willReturn($told ? '1' : false);
+        return (new Check($settings, $this->buyer($settings, $peer), $lookup, $logger, $cache))->order($billing, 1);
     }
 
     public function testBuyer(): void
     {
-        $buyer = $this->buyer($this->settings(['network/trusted_proxies' => "203.0.113.0/24 # ours\n2001:db8::/32"]));
+        $settings = ['network/trusted_proxies' => "203.0.113.0/24 # ours\n2001:db8::/32"];
+        $worker = '2a06:98c0:3600::103';
         $cases = [
-            ['8.8.8.8', '1.1.1.1', '8.8.8.8'], ['10.0.0.1', '1.1.1.1', '1.1.1.1'], ['10.0.0.1', '', '10.0.0.1'],
-            ['10.0.0.1', '9.9.9.9, 1.1.1.1', '1.1.1.1'], ['fe80::1%eth0', '1.1.1.1', '1.1.1.1'],
-            ['127.0.0.1', '1.1.1.1, 173.245.48.9, 151.101.1.1', '1.1.1.1'], ['203.0.113.9', '1.1.1.1, 10.0.0.9', '1.1.1.1'],
-            ['2001:db8::1', '1.1.1.1:4711', '1.1.1.1'], ['10.0.0.1', '1.1.1.1, unknown', '10.0.0.1'], ['', '1.1.1.1', null],
+            // A buyer's own connection, then through the store's own proxies and a trusted one.
+            ['8.8.8.8', '1.1.1.1', '', '8.8.8.8'], ['10.0.0.1', '1.1.1.1', '', '1.1.1.1'],
+            ['10.0.0.1', '', '', '10.0.0.1'], ['10.0.0.1', '9.9.9.9, 1.1.1.1', '', '1.1.1.1'],
+            ['fe80::1%eth0', '1.1.1.1', '', '1.1.1.1'], ['203.0.113.9', '1.1.1.1, 10.0.0.9', '', '1.1.1.1'],
+            ['2001:db8::1', '1.1.1.1:4711', '', '1.1.1.1'], ['10.0.0.1', '1.1.1.1, unknown', '', '10.0.0.1'],
+            ['', '1.1.1.1', '', null],
+            // Cloudflare names its caller in a header of its own, and what stands before its edge can be forged.
+            ['173.245.48.9', '9.9.9.9', '1.1.1.1', '1.1.1.1'], ['127.0.0.1', '9.9.9.9, 173.245.48.9', '1.1.1.1', '1.1.1.1'],
+            ['127.0.0.1', "9.9.9.9, $worker, 173.245.48.9", $worker, $worker], ['8.8.8.8', '', '1.1.1.1', '8.8.8.8'],
+            // A WARP user comes from Cloudflare's network, but from none of its edge's addresses.
+            ['104.28.1.1', '', '1.1.1.1', '104.28.1.1'],
+            // Fastly is no proxy of a store that doesn't say so.
+            ['151.101.1.1', '1.1.1.1', '', '151.101.1.1'],
         ];
-        foreach ($cases as [$peer, $forwarded, $address]) {
-            $this->assertSame($address, $buyer->resolve($peer, $forwarded), "$peer with '$forwarded'");
+        foreach ($cases as [$peer, $forwarded, $connecting, $address]) {
+            $found = $this->buyer($this->settings($settings))->resolve($peer, $forwarded, $connecting);
+            $this->assertSame($address, $found, "$peer with '$forwarded' and '$connecting'");
+        }
+        foreach ([['network/trusted_proxies' => 'Fastly'], ['system/full_page_cache/caching_application' => '42']] as $fastly) {
+            $buyer = $this->buyer($this->settings($fastly));
+            $this->assertSame('1.1.1.1', $buyer->resolve('127.0.0.1', '9.9.9.9, 1.1.1.1, 151.101.1.1, 199.232.0.1', ''));
+        }
+    }
+
+    public function testPlacement(): void
+    {
+        $user = UserContextInterface::class;
+        $cases = [
+            'a guest at the checkout' => ['webapi_rest', null, '/rest/V1/guest-carts/x/payment-information', 0, 0, true],
+            'a customer at the checkout' => ['webapi_rest', $user::USER_TYPE_CUSTOMER, '/rest/de/V1/carts/mine/order', 0, 0, true],
+            'a storefront of its own' => ['graphql', null, '/graphql', 0, 0, true],
+            'a buyer back from PayPal' => ['frontend', null, '/paypal/express/placeOrder', 7, 0, true],
+            'a payment module\'s own call' => ['webapi_rest', null, '/rest/V1/pay/order', 7, 0, true],
+            'a payment service\'s server' => ['frontend', null, '/pay/callback', 0, 0, false],
+            'a payment service, by the API' => ['webapi_rest', null, '/rest/V1/pay/webhook', 0, 0, false],
+            'an integration' => ['webapi_rest', $user::USER_TYPE_INTEGRATION, '/rest/V1/carts/mine/order', 0, 0, false],
+            'staff in the admin' => ['adminhtml', $user::USER_TYPE_ADMIN, '/admin/sales/order_create/save', 0, 0, false],
+            'staff logged in as a customer' => ['frontend', $user::USER_TYPE_CUSTOMER, '/checkout', 7, 3, false],
+            'a cron job' => ['crontab', null, '', 0, 0, false],
+        ];
+        $quote = $this->createStub(Quote::class);
+        $quote->method('getId')->willReturn('7');
+        foreach ($cases as $who => [$area, $type, $uri, $cart, $admin, $expected]) {
+            $state = $this->createStub(State::class);
+            $state->method('getAreaCode')->willReturn($area);
+            $context = $this->createStub(UserContextInterface::class);
+            $context->method('getUserType')->willReturn($type);
+            $staff = $this->createStub(GetLoggedAsCustomerAdminIdInterface::class);
+            $staff->method('execute')->willReturn($admin);
+            $session = $this->createStub(Session::class);
+            $session->method('getQuoteId')->willReturn($cart);
+            $request = $this->createStub(Http::class);
+            $request->method('getServer')->willReturn($uri);
+            $placement = new Placement($state, $context, $staff, $session, $request, new NullLogger());
+            $this->assertSame($expected, $placement->isByBuyer($quote), $who);
         }
     }
 
@@ -123,7 +187,9 @@ class CheckTest extends TestCase
     {
         $free = self::answer(['isTor' => true, 'isVpn' => null, 'isHosting' => null]);
         $this->assertSame(['tor'], $this->verdict(['signals' => 'vpn,tor'], $free)->signals);
-        $this->assertStringContainsString('a rule on a VPN never matches', $this->logged[0]);
+        $this->assertStringContainsString('your rules on a VPN never match', $this->logged[0]);
+        $this->verdict(['signals' => 'vpn,tor'], $free, told: true);
+        $this->assertSame([], $this->logged, 'once a day');
     }
 
     public function testCountries(): void
@@ -150,6 +216,10 @@ class CheckTest extends TestCase
         $this->assertStringContainsString('from where you are connecting', (string) $found->message());
         $this->assertNull($this->verdict($rule, self::answer(), 'NL'));
         $this->assertNull($this->verdict($rule, self::answer(), ''), 'a virtual order may have no address');
+        // Puerto Rico is a region of the United States in Magento's own address form.
+        $this->assertNull($this->verdict($rule, self::answer(country: 'PR'), 'US'));
+        $this->assertNull($this->verdict($rule, self::answer(country: 'PR'), 'GU'));
+        $this->assertNotNull($this->verdict($rule, self::answer(country: 'PR'), 'FR'));
     }
 
     public function testNeverMatched(): void
@@ -168,6 +238,10 @@ class CheckTest extends TestCase
         $closed = $this->verdict(['signals' => 'vpn', 'fail_closed' => '1'], null);
         $this->assertSame("InternetData couldn't check where this order was placed from (185.65.134.1).", (string) $closed->note());
         $this->assertStringContainsString('Try again in a minute', (string) $closed->message());
+        // A key that can't be read fails a lookup, and not the checkout.
+        $broken = new \InvalidArgumentException('apiKey must not contain a control character');
+        $this->assertNull($this->verdict(['signals' => 'vpn'], $broken));
+        $this->assertStringContainsString('control character', $this->logged[0]);
         // Behind a proxy no one named, no order is checked, and the log says so.
         $this->assertNull($this->verdict(['signals' => 'vpn', 'fail_closed' => '1'], null, peer: '10.0.0.1'));
         $this->assertStringContainsString('Trusted Proxies', $this->logged[0]);

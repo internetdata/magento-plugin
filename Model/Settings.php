@@ -19,7 +19,14 @@ class Settings
     public const COUNTRIES_BLOCK = 'block';
     public const COUNTRIES_ALLOW = 'allow';
 
+    /** What Trusted Proxies takes in place of Fastly's own addresses. */
+    public const FASTLY = 'fastly';
+
     private const PATH = 'internetdata_order_check/';
+
+    /** Fastly's own module is Magento's page cache, as it is in Adobe Commerce on cloud infrastructure. */
+    private const CACHE = 'system/full_page_cache/caching_application';
+    private const FASTLY_CACHE = '42';
 
     public function __construct(
         private readonly ScopeConfigInterface $config,
@@ -35,7 +42,7 @@ class Settings
     public function apiKey(?int $store = null): string
     {
         $stored = $this->value('general/api_key', $store);
-        // What the page saves is encrypted, and what an env.php or a command line sets may not be.
+        // Magento encrypts it on saving, and one written into env.php or an environment variable may not be.
         $key = preg_match('/^\d+:\d+:/', $stored) === 1 ? $this->encryptor->decrypt($stored) : $stored;
         return trim($key);
     }
@@ -83,9 +90,22 @@ class Settings
         return trim($this->value('rules/message', $store));
     }
 
-    public function trustedProxies(): string
+    /** @return list<string> */
+    public function trustedProxies(): array
     {
-        return $this->value('network/trusted_proxies', null);
+        return array_values(array_diff($this->proxies(), [self::FASTLY]));
+    }
+
+    public function isBehindFastly(): bool
+    {
+        return in_array(self::FASTLY, $this->proxies(), true)
+            || (string) $this->config->getValue(self::CACHE) === self::FASTLY_CACHE;
+    }
+
+    /** @return list<string> */
+    private function proxies(): array
+    {
+        return Lines::of(strtolower($this->value('network/trusted_proxies', null)));
     }
 
     /** @return list<string> */

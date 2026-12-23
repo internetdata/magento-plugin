@@ -2,6 +2,7 @@
 # The module in real Magento Open Source, each release beside the others: installed by Composer, its unit tests and
 # Adobe's coding standard run there, and orders placed as a storefront places them, by REST and by GraphQL.
 #   bash scripts/e2e.sh [<magento version>...]
+# The second release named has no multi-source inventory, as many stores don't, so stock is taken before an order exists.
 # With KEEP=1 everything stays up and the addresses are printed, to look at the admin (admin / InternetData1).
 set -euo pipefail
 
@@ -30,17 +31,19 @@ docker run --rm --detach --name "$network-db" --network "$network" --network-ali
 docker run --rm --detach --network "$network" --network-alias search -e discovery.type=single-node \
     -e DISABLE_SECURITY_PLUGIN=true -e DISABLE_INSTALL_DEMO_CONFIG=true -e "OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m" \
     opensearchproject/opensearch:2.19.9 > /dev/null
-mkdir "$work/module"
+mkdir "$work/module" "$work/gateway"
+cp -r "$here/scripts/gateway/." "$work/gateway/"
 tar -C "$here" --exclude=./.git --exclude=./.github --exclude=./scripts -cf - . | tar -C "$work/module" -xf -
 chmod -R a+rX "$work"
 
 cat > "$work/install.sh" <<'INSTALL'
 #!/bin/bash
-# In the Magento container: <host>.
+# In the Magento container: <host> <with multi-source inventory, y or n>.
 set -euo pipefail
 composer config repositories.0 composer https://mirror.mage-os.org/
 composer config repositories.internetdata '{"type": "path", "url": "/work/module", "options": {"symlink": false}}'
 composer require --quiet --no-progress internetdata/module-order-check:@dev
+mkdir -p app/code/InternetDataTest && cp -r /work/gateway app/code/InternetDataTest/Gateway
 until php -r 'new PDO("mysql:host=db", "root", "root"); exit(@file_get_contents("http://search:9200") ? 0 : 1);' \
     2> /dev/null ; do sleep 1 ; done
 database="magento_${1//[^a-z0-9]/_}"
@@ -51,6 +54,7 @@ php bin/magento setup:install --quiet --db-host=db --db-name="$database" --db-us
     --admin-password=InternetData1 --admin-email=admin@example.com --admin-firstname=Ada --admin-lastname=Admin
 # The admin's second factor takes a mail or a phone.
 php bin/magento module:disable --quiet Magento_AdminAdobeImsTwoFactorAuth Magento_TwoFactorAuth
+[ "$2" = y ] || php bin/magento module:disable --quiet --force $(php bin/magento module:status --enabled | grep '^Magento_Inventory')
 php -r '$file = "app/etc/env.php"; $env = require $file;
     $env["system"]["default"]["internetdata_order_check"]["general"]["api_url"] = "http://stand-in:9001/'"$1"'";
     file_put_contents($file, "<?php\nreturn " . var_export($env, true) . ";\n");'
@@ -60,7 +64,7 @@ php bin/magento cache:flush --quiet
 INSTALL
 
 run() {
-    local version="$1" host="$2" name="$network-$2"
+    local version="$1" host="$2" msi="$3" name="$network-$2"
     docker run --rm --detach --name "$name" --network "$network" --network-alias "$host" -e PHP_CLI_SERVER_WORKERS=6 \
         -v "$work:/work:ro" "internetdata-magento-test:$version" \
         php -S 0.0.0.0:80 -t pub/ phpserver/router.php > /dev/null
@@ -78,7 +82,7 @@ run() {
         done
         magento cache:flush --quiet
     }
-    docker exec "$name" bash /work/install.sh "$host" || return 1
+    docker exec "$name" bash /work/install.sh "$host" "$msi" || return 1
     docker exec "$name" vendor/bin/phpunit --no-configuration --bootstrap dev/tests/unit/framework/bootstrap.php \
         vendor/internetdata/module-order-check/Test/Unit || return 1
     docker exec "$name" vendor/bin/phpcs --standard=Magento2 --extensions=php,phtml,xml --error-severity=10 \
@@ -96,7 +100,8 @@ run() {
     fi
     # The texts a translation starts from are the code's.
     magento i18n:collect-phrases -o /tmp/en_US.csv /magento/vendor/internetdata/module-order-check > /dev/null || return 1
-    docker exec "$name" diff /tmp/en_US.csv vendor/internetdata/module-order-check/i18n/en_US.csv || return 1
+    docker exec "$name" bash -c 'diff <(sort /tmp/en_US.csv) <(sort "$0")' \
+        vendor/internetdata/module-order-check/i18n/en_US.csv || return 1
     # What a production store runs before it goes live.
     magento setup:di:compile > /dev/null || return 1
 }
@@ -104,7 +109,9 @@ run() {
 runs=()
 for version in "${versions[@]}" ; do
     host="m${version//[^0-9a-z]/}"
-    run "$version" "$host" > "$work/$host.log" 2>&1 &
+    msi=y
+    [ "${#runs[@]}" != 1 ] || msi=n
+    run "$version" "$host" "$msi" > "$work/$host.log" 2>&1 &
     runs+=("$host:$!")
     [ "${KEEP:-}" != 1 ] || echo "up: http://$host/admin on docker network $network"
 done

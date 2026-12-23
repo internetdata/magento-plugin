@@ -5,13 +5,21 @@ declare(strict_types=1);
 namespace InternetData\OrderCheck\Model;
 
 use InternetData\Bogon;
-use InternetData\InternetDataException;
 use InternetData\Result;
+use Magento\Framework\App\CacheInterface;
+use Magento\Framework\ObjectManager\ResetAfterRequestInterface;
 use Psr\Log\LoggerInterface;
 
 /** Judges where an order is placed from against a store's rules. */
-class Check
+class Check implements ResetAfterRequestInterface
 {
+    /** Places with a country code of their own, which an address there may give as the country they belong to. */
+    private const PART_OF = [
+        'AS' => 'US', 'GU' => 'US', 'MP' => 'US', 'PR' => 'US', 'VI' => 'US', 'BL' => 'FR', 'GF' => 'FR', 'GP' => 'FR',
+        'MF' => 'FR', 'MQ' => 'FR', 'NC' => 'FR', 'PF' => 'FR', 'PM' => 'FR', 'RE' => 'FR', 'WF' => 'FR', 'YT' => 'FR',
+        'GG' => 'GB', 'IM' => 'GB', 'JE' => 'GB', 'AX' => 'FI', 'BQ' => 'NL', 'SJ' => 'NO',
+    ];
+
     /** @var array<string, Result|null> the answers of this request, null being a lookup that failed */
     private array $found = [];
 
@@ -20,6 +28,7 @@ class Check
         private readonly Buyer $buyer,
         private readonly Lookup $lookup,
         private readonly LoggerInterface $logger,
+        private readonly CacheInterface $cache,
     ) {
     }
 
@@ -54,15 +63,16 @@ class Check
     private function matched(Result $result, string $billingCountry, ?int $store): array
     {
         $matched = [];
+        $unanswered = [];
         foreach ($this->settings->signals($store) as $signal) {
             $holds = Signals::holds($signal, $result);
             if ($holds === null) {
-                $this->logger->notice('InternetData: a rule on ' . Signals::label($signal) . ' never matches, since '
-                    . 'your plan doesn\'t answer it: https://internetdata.io/pricing');
+                $unanswered[] = (string) Signals::label($signal);
             } elseif ($holds) {
                 $matched[] = $signal;
             }
         }
+        $this->tellUnanswered(implode(', ', $unanswered));
         // An order from an unknown country matches neither kind of list, nor differs from the one it is billed to.
         $country = (string) $result->location->country;
         if ($country === '') {
@@ -73,23 +83,42 @@ class Check
         if ($countries !== [] && $listed !== $this->settings->allowsOnlyCountries($store)) {
             $matched[] = 'country';
         }
-        if ($this->settings->comparesBillingCountry($store) && $billingCountry !== '' && $billingCountry !== $country) {
+        if ($this->settings->comparesBillingCountry($store) && $billingCountry !== ''
+            && (self::PART_OF[$billingCountry] ?? $billingCountry) !== (self::PART_OF[$country] ?? $country)) {
             $matched[] = 'billing';
         }
         return $matched;
+    }
+
+    /** One process can answer many requests, as Magento's GraphQL application server does. */
+    public function _resetState(): void
+    {
+        $this->found = [];
+    }
+
+    /** Once a day, since every order would say the same. */
+    private function tellUnanswered(string $signals): void
+    {
+        $told = 'internetdata_unanswered_' . hash('sha256', $signals);
+        if ($signals !== '' && $this->cache->load($told) === false) {
+            $this->cache->save('1', $told, [], 86400);
+            $this->logger->notice("InternetData: your rules on $signals never match, since your plan doesn't answer "
+                . 'them: https://internetdata.io/pricing');
+        }
     }
 
     private function find(string $ip, ?int $store): ?Result
     {
         if (!array_key_exists($ip, $this->found)) {
             $this->found[$ip] = null;
-            $key = $this->settings->apiKey($store);
             try {
+                $key = $this->settings->apiKey($store);
                 if ($key === '') {
                     throw new \RuntimeException('no API key is set');
                 }
                 $this->found[$ip] = $this->lookup->find($key, $this->settings->apiUrl(), $ip);
-            } catch (InternetDataException | \RuntimeException $e) {
+            } catch (\Throwable $e) {
+                // Whatever it is, a key Magento can't decrypt among them, it never stops a checkout by itself.
                 $this->logger->error('InternetData: an order couldn\'t be checked: ' . $e->getMessage());
             }
         }

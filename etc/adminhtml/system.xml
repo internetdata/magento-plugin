@@ -77,7 +77,7 @@
                        showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>Trusted Proxies</label>
                     <backend_model>InternetData\OrderCheck\Model\Config\Backend\Ranges</backend_model>
-                    <comment>An address or a range on each line. The buyer is the last address in X-Forwarded-For that isn't one of these, Cloudflare's, Fastly's or a private one.</comment>
+                    <comment>An address or a range on each line, or fastly. The buyer is the last address in X-Forwarded-For that isn't one of these or a private one. Cloudflare is known already, and Fastly where it is Magento's page cache.</comment>
                 </field>
             </group>
         </section>

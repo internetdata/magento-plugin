@@ -17,9 +17,9 @@ bin/magento setup:upgrade
 
 In production mode, run `bin/magento setup:di:compile` after that.
 
-1. Create a key at [app.internetdata.io/api/keys](https://app.internetdata.io/api/keys?utm_source=readme&utm_medium=referral&utm_campaign=magento-plugin). A free key, with no card, answers the country, the network, Tor and privacy relays. The other rules take [a paid plan](https://internetdata.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=magento-plugin), at the volume you need.
+1. Create a key at [app.internetdata.io/api/keys](https://app.internetdata.io/api/keys?utm_source=readme&utm_medium=referral&utm_campaign=magento-plugin). A free key, with no card, answers the country, the network, Tor and privacy relays. The other rules take [a paid plan](https://internetdata.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=magento-plugin) that includes them, at the volume you need.
 2. In the admin, open **Stores** > **Configuration** > **Sales** > **InternetData Order Check**, and paste the key into **API Key**.
-3. Set **What to Do with an Order That Matches** to **Write a Note on It**. The notes on your next orders show what the rules would have caught. Then choose to hold those orders or to refuse them.
+3. Set **What to Do with an Order That Matches** to **Write a Note on It**. The notes on your next orders show what the rules would have caught. Then choose to hold those orders or to refuse them. Where a payment method charges the buyer before the order exists, hold rather than refuse.
 
 To keep the key out of the database, set it with `bin/magento config:set --lock-env internetdata_order_check/general/api_key <key>`, which writes it to `app/etc/env.php` and locks it in the admin.
 
@@ -38,24 +38,26 @@ Each can differ by website and store view. **Trusted Proxies** is for the whole 
 
 ## How it works
 
-- **When.** At the last step before an order exists, in the storefront, over REST and over GraphQL, so every checkout goes through it. Orders made in the admin or by an integration aren't checked, since no buyer's address comes with them. Neither are orders made by Adobe Commerce's asynchronous order placement, which is off unless you turned it on.
-- **On hold.** The order is held as it is placed, or once it's paid where the payment comes later. Release it with **Unhold**, and it stays released.
+- **When.** At the last step before an order exists, in the storefront, over REST and over GraphQL, so every checkout goes through it. A refused order takes no stock.
+- **Which orders.** The ones a buyer places. Orders made in the admin, by staff logged in as a customer or by an integration aren't checked, since no buyer's address comes with them. Neither are the ones a payment service places from its own server once the buyer has paid, or those of Adobe Commerce's asynchronous order placement, which is off unless you turned it on.
+- **On hold.** The order is held as it is placed, or once it's paid where the buyer pays afterwards. Release it with **Unhold**, and it stays released.
 - **The note.** It's in the order's comments, where only you see it: `InternetData: placed through a VPN (mullvad), from NL, 31173 Services AB, 185.65.134.1.`
 - **Privacy relays.** A relay, such as iCloud Private Relay, is judged as a relay alone, though it runs on a hosting network.
-- **What your plan leaves out.** A rule on something your key isn't answered matches no order, and `var/log/system.log` says so.
-- **Failures.** A lookup gets three seconds and one more try. `var/log/system.log` has each one that failed.
+- **What your plan leaves out.** A rule on something your key isn't answered matches no order, and `var/log/system.log` says so once a day.
+- **Failures.** A lookup gets three seconds. `var/log/system.log` has each one that failed.
+- **Territories.** An address in Puerto Rico may be billed to the United States, and one in Réunion to France: the two count as the same country.
 
 ### Behind a proxy or a CDN
 
-Behind Cloudflare, Fastly (which is in front of Adobe Commerce on cloud infrastructure) or a proxy with a private address, the module reads the buyer's address from `X-Forwarded-For`. For any other, add its addresses under **Trusted Proxies**. Otherwise every order seems to come from the proxy.
+The module reads the buyer's address through the proxies it knows: the ones with a private address, Cloudflare, and Fastly where Magento's page cache is set to it, as in Adobe Commerce on cloud infrastructure. For any other load balancer or CDN, add its addresses under **Trusted Proxies**, and `fastly` for Fastly without its module. If the notes on your orders name your CDN's network, that is what's missing.
 
 ## What it sends
 
-For each order, the buyer's IP address, with your key, to `https://api.internetdata.io`, naming `internetdata-magento/<version>` in the User-Agent. Nothing about the buyer or the order leaves your store. Our privacy policy is at [internetdata.io/privacy](https://internetdata.io/privacy?utm_source=readme&utm_medium=referral&utm_campaign=magento-plugin), and questions go to support@internetdata.io.
+For each order, the buyer's IP address, with your key, to `https://api.internetdata.io`, naming `internetdata-magento/<version>` in the User-Agent. Nothing else about the buyer or the order leaves your store. Our privacy policy is at [internetdata.io/privacy](https://internetdata.io/privacy?utm_source=readme&utm_medium=referral&utm_campaign=magento-plugin), and questions go to support@internetdata.io.
 
 ## Development
 
-`bash scripts/e2e.sh` installs the module in two releases of Magento Open Source in Docker, runs its unit tests and Adobe's coding standard there, and places orders by REST and GraphQL. It takes about ten minutes the first time. `python3 scripts/update-ranges.py` refreshes the addresses of Cloudflare and Fastly.
+`bash scripts/e2e.sh` installs the module in three releases of Magento Open Source in Docker, runs its unit tests and Adobe's coding standard there, and places orders by REST and GraphQL. It takes about ten minutes the first time. `python3 scripts/update-ranges.py` refreshes the addresses of Cloudflare and Fastly.
 
 ## Other Libraries
 

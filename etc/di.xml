@@ -1,6 +1,12 @@
 <?xml version="1.0"?>
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:noNamespaceSchemaLocation="urn:magento:framework:ObjectManager/etc/config.xsd">
+    <type name="Magento\Quote\Model\QuoteManagement">
+        <plugin name="internetdata_refuse_order" type="InternetData\OrderCheck\Plugin\RefuseOrder" sortOrder="1"/>
+    </type>
+    <type name="Magento\Sales\Model\ResourceModel\Order\Handler\State">
+        <plugin name="internetdata_hold_paid_order" type="InternetData\OrderCheck\Plugin\HoldPaidOrder"/>
+    </type>
     <!-- `app:config:dump` writes neither into config.php, which stores keep in git. -->
     <type name="Magento\Config\Model\Config\TypePool">
         <arguments>
