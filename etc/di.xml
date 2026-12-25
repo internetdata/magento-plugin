@@ -4,6 +4,9 @@
     <type name="Magento\Quote\Model\QuoteManagement">
         <plugin name="internetdata_refuse_order" type="InternetData\OrderCheck\Plugin\RefuseOrder" sortOrder="1"/>
     </type>
+    <type name="Magento\WebapiAsync\Controller\Rest\Asynchronous\InputParamsResolver">
+        <plugin name="internetdata_refuse_queued_order" type="InternetData\OrderCheck\Plugin\RefuseQueuedOrder"/>
+    </type>
     <type name="Magento\Sales\Model\ResourceModel\Order\Handler\State">
         <plugin name="internetdata_hold_paid_order" type="InternetData\OrderCheck\Plugin\HoldPaidOrder"/>
     </type>

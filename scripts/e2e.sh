@@ -28,8 +28,10 @@ docker run --rm --detach --network "$network" --network-alias stand-in -v "$here
     "$node" node /stand-in.mjs > /dev/null
 docker run --rm --detach --name "$network-db" --network "$network" --network-alias db -e MARIADB_ROOT_PASSWORD=root \
     --tmpfs /var/lib/mysql mariadb:11.4.14 --log-bin-trust-function-creators=1 > /dev/null
+# Its indexes are a few megabytes, and it would make none on a disk that is nine tenths full.
 docker run --rm --detach --network "$network" --network-alias search -e discovery.type=single-node \
     -e DISABLE_SECURITY_PLUGIN=true -e DISABLE_INSTALL_DEMO_CONFIG=true -e "OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m" \
+    -e cluster.routing.allocation.disk.threshold_enabled=false \
     opensearchproject/opensearch:2.19.9 > /dev/null
 mkdir "$work/module" "$work/gateway"
 cp -r "$here/scripts/gateway/." "$work/gateway/"

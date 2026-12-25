@@ -40,6 +40,7 @@ Each can differ by website and store view. **Trusted Proxies** is for the whole 
 
 - **When.** At the last step before an order exists, in the storefront, over REST and over GraphQL, so every checkout goes through it. A refused order takes no stock.
 - **Which orders.** The ones a buyer places. Orders made in the admin, by staff logged in as a customer or by an integration aren't checked, since no buyer's address comes with them. Neither are the ones a payment service places from its own server once the buyer has paid, or those of Adobe Commerce's asynchronous order placement, which is off unless you turned it on.
+- **Magento's asynchronous API.** An order sent to `/rest/<store>/async/V1` is checked as it is sent, since Magento places it later, from a queue, when the buyer's address is gone. One you would hold is refused there, and none gets a note.
 - **On hold.** The order is held as it is placed, or once it's paid where the buyer pays afterwards. Release it with **Unhold**, and it stays released.
 - **The note.** It's in the order's comments, where only you see it: `InternetData: placed through a VPN (mullvad), from NL, 31173 Services AB, 185.65.134.1.`
 - **Privacy relays.** A relay, such as iCloud Private Relay, is judged as a relay alone, though it runs on a hosting network.

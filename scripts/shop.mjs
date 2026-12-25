@@ -5,8 +5,8 @@ const [base, mode] = process.argv.slice(2);
 
 // What the store's own proxy says of an address, or, as an object, the headers of a buyer behind more than that.
 const from = (ip) => (typeof ip === 'string' ? { 'x-forwarded-for': ip } : ip);
-async function rest(method, path, body, { token, ip } = {}) {
-    const res = await fetch(`${base}/rest/default/V1/${path}`, {
+async function rest(method, path, body, { token, ip, api = 'default/V1' } = {}) {
+    const res = await fetch(`${base}/rest/${api}/${path}`, {
         method: method, body: body === undefined ? undefined : JSON.stringify(body),
         headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }), ...from(ip) },
     });
@@ -62,6 +62,35 @@ async function buy(ip, { token, pay = 'checkmo', ...what } = {}) {
     }, { ip: ip, token: token });
     return paid.status === 200 ? { id: Number(paid.body) } : { refused: paid.body.message };
 }
+/** The same order through the asynchronous API, which answers 202 and leaves it to a queue worker, or the refusal's message. */
+async function queue(ip, { token, api = 'default/async/V1', billed, ...what } = {}) {
+    const { cart, to } = await fill(ip, what);
+    const billing = billed === undefined ? to : await address(billed);
+    const order = { email: 'buyer@example.com', paymentMethod: { method: 'checkmo' }, billingAddress: billing };
+    const sent = api.includes('/bulk/')
+        ? await rest('POST', 'guest-carts/byCartId/payment-information', [{ cartId: cart, ...order }], { ip: ip, token: token, api: api })
+        : await rest('POST', `guest-carts/${cart}/payment-information`, order, { ip: ip, token: token, api: api });
+    return sent.status === 202 ? 'queued' : sent.body.message;
+}
+/** A signed-in customer's order through the asynchronous API, by each of the two calls that place one. */
+async function queueAsCustomer(ip) {
+    const email = `ada-${Date.now()}@example.com`;
+    const made = await rest('POST', 'customers', { customer: { email: email, firstname: 'Ada', lastname: 'Buyer' }, password: 'InternetData1' });
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    const as = { ip: ip, token: (await rest('POST', 'integration/customer/token', { username: email, password: 'InternetData1' })).body };
+    const cart = (await rest('POST', 'carts/mine', undefined, as)).body;
+    const to = await address('US');
+    await rest('POST', 'carts/mine/items', { cartItem: { sku: 'mug', qty: 1, quote_id: cart } }, as);
+    const filled = await rest('POST', 'carts/mine/shipping-information', { addressInformation: {
+        shipping_address: to, billing_address: to, shipping_carrier_code: 'flatrate', shipping_method_code: 'flatrate',
+    } }, as);
+    assert.equal(filled.status, 200, JSON.stringify(filled.body));
+    const sent = [
+        await rest('POST', 'carts/mine/payment-information', { paymentMethod: { method: 'checkmo' }, billingAddress: to }, { ...as, api: 'default/async/V1' }),
+        await rest('PUT', 'carts/mine/order', { paymentMethod: { method: 'checkmo' } }, { ...as, api: 'default/async/V1' }),
+    ];
+    return sent.map((one) => (one.status === 202 ? 'queued' : one.body.message));
+}
 /** The test payment service's server, on a cloud network, calling the store back. */
 async function callback(path) {
     const res = await fetch(`${base}/internetdata_test/callback/${path}`, { headers: from('185.65.134.1') });
@@ -116,6 +145,15 @@ if (mode === 'refuse') {
     assert.equal((await rest('PUT', `guest-carts/${cart}/selected-payment-method`, { method: { method: 'checkmo' } })).status, 200);
     const placed = await order((await callback(`place?cart=${cart}`)).id);
     assert.deepEqual([placed.state, notes(placed)], ['new', []]);
+    // An order left to a queue worker is refused as it is sent, however it is sent, and a store's code in the path that
+    // isn't the cart's own changes nothing.
+    for (const api of ['default/async/V1', 'all/async/V1', 'default/async/bulk/V1']) {
+        assert.match(await queue('185.65.134.1', { api: api }), /VPN, a proxy or Tor/, api);
+        assert.equal(await queue('8.8.8.8', { api: api }), 'queued', api);
+    }
+    assert.match((await queueAsCustomer('185.65.134.1')).join(), /^Your order.*VPN.*,Your order.*VPN/);
+    assert.equal((await queueAsCustomer('8.8.8.8'))[0], 'queued');
+    assert.equal(await queue('185.65.134.1', { token: admin }), 'queued');
     // A refused order takes nothing out of stock.
     const stock = async () => (await rest('GET', 'stockItems/mug', undefined, { token: admin })).body.qty;
     const had = await stock();
@@ -133,6 +171,10 @@ if (mode === 'rules') {
     assert.equal((await buy('171.25.193.25', { country: 'SE' })).refused, 'Ask us.');
     assert.ok((await buy('185.65.134.1', { country: 'NL' })).id > 0, 'AS39351 is never matched');
     assert.equal((await buy('45.33.32.9')).refused, 'Ask us.');
+    // A cart's order can be billed to another country than the cart, in the call that places it.
+    assert.equal(await queue('81.2.69.142', { country: 'US' }), 'Ask us.');
+    assert.equal(await queue('81.2.69.142', { country: 'US', billed: 'GB' }), 'queued');
+    assert.equal(await queue('81.2.69.142', { country: 'GB', billed: 'US' }), 'Ask us.');
 }
 if (mode === 'hold') {
     const { id } = await buy('185.65.134.1');
@@ -147,6 +189,9 @@ if (mode === 'hold') {
     assert.equal(typeof (await rest('POST', `order/${id}/invoice`, { capture: true }, { token: admin })).body, 'string');
     assert.equal((await order(id)).state, 'processing');
     assert.equal((await order((await buy('8.8.8.8')).id)).state, 'new');
+    // One left to a queue worker can't be held, so it is refused.
+    assert.match(await queue('185.65.134.1'), /VPN, a proxy or Tor/);
+    assert.equal(await queue('8.8.8.8'), 'queued');
     // One its buyer pays for afterwards stays open to the payment, and is held once that has come, before a virtual
     // product's order is complete.
     for (const [sku, waiting, released] of [['mug', 'new', 'processing'], ['ebook', 'pending_payment', 'complete']]) {
@@ -163,6 +208,7 @@ if (mode === 'hold') {
 if (mode === 'note') {
     const noted = await order((await buy('171.25.193.25')).id);
     assert.deepEqual([noted.state, notes(noted)], ['new', ['InternetData: placed through Tor, from SE, Google LLC, 171.25.193.25.']]);
+    assert.equal(await queue('171.25.193.25'), 'queued');
 }
 if (mode === 'off') {
     assert.ok((await buy('185.65.134.1')).id > 0);
