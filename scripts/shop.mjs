@@ -63,10 +63,10 @@ async function buy(ip, { token, pay = 'checkmo', ...what } = {}) {
     return paid.status === 200 ? { id: Number(paid.body) } : { refused: paid.body.message };
 }
 /** The same order through the asynchronous API, which answers 202 and leaves it to a queue worker, or the refusal's message. */
-async function queue(ip, { token, api = 'default/async/V1', billed, ...what } = {}) {
+async function queue(ip, { token, api = 'default/async/V1', billed, unbilled = false, ...what } = {}) {
     const { cart, to } = await fill(ip, what);
     const billing = billed === undefined ? to : await address(billed);
-    const order = { email: 'buyer@example.com', paymentMethod: { method: 'checkmo' }, billingAddress: billing };
+    const order = { email: 'buyer@example.com', paymentMethod: { method: 'checkmo' }, ...(!unbilled && { billingAddress: billing }) };
     const sent = api.includes('/bulk/')
         ? await rest('POST', 'guest-carts/byCartId/payment-information', [{ cartId: cart, ...order }], { ip: ip, token: token, api: api })
         : await rest('POST', `guest-carts/${cart}/payment-information`, order, { ip: ip, token: token, api: api });
@@ -175,6 +175,8 @@ if (mode === 'rules') {
     assert.equal(await queue('81.2.69.142', { country: 'US' }), 'Ask us.');
     assert.equal(await queue('81.2.69.142', { country: 'US', billed: 'GB' }), 'queued');
     assert.equal(await queue('81.2.69.142', { country: 'GB', billed: 'US' }), 'Ask us.');
+    // With none in the call, the cart's own could change before a queue worker places the order.
+    assert.equal(await queue('81.2.69.142', { country: 'GB', unbilled: true }), 'An order sent this way has to name its billing address.');
 }
 if (mode === 'hold') {
     const { id } = await buy('185.65.134.1');
@@ -194,11 +196,13 @@ if (mode === 'hold') {
     assert.equal(await queue('8.8.8.8'), 'queued');
     // One its buyer pays for afterwards stays open to the payment, and is held once that has come, before a virtual
     // product's order is complete.
-    for (const [sku, waiting, released] of [['mug', 'new', 'processing'], ['ebook', 'pending_payment', 'complete']]) {
+    for (const [sku, waiting, released, moves] of [
+        ['mug', 'new', 'processing', ''], ['ebook', 'pending_payment', 'complete', ''], ['mug', 'new', 'processing', '&moves=1'],
+    ]) {
         const later = await buy('185.65.134.1', { sku: sku, pay: 'internetdata_test' });
         const open = await order(later.id);
         assert.deepEqual([open.state, notes(open).length], [waiting, 1], sku);
-        await callback(`paid?order=${later.id}`);
+        await callback(`paid?order=${later.id}${moves}`);
         assert.equal((await order(later.id)).state, 'holded', sku);
         assert.equal((await rest('POST', `orders/${later.id}/unhold`, {}, { token: admin })).body, true);
         const done = await order(later.id);

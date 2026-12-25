@@ -9,6 +9,7 @@ use Magento\Framework\App\RequestInterface;
 use Magento\Framework\Controller\Result\JsonFactory;
 use Magento\Framework\Controller\ResultInterface;
 use Magento\Sales\Api\OrderRepositoryInterface;
+use Magento\Sales\Model\Order;
 
 /** The service's own server says that an order is paid. */
 class Paid implements HttpGetActionInterface
@@ -26,6 +27,11 @@ class Paid implements HttpGetActionInterface
         $order->getPayment()->setTransactionId('paid-' . $order->getEntityId())
             ->registerCaptureNotification($order->getBaseGrandTotal(), true);
         $this->orders->save($order);
+        if ($this->request->getParam('moves') !== null) {
+            // As many services' modules do, whatever the order's state is by then.
+            $order->setState(Order::STATE_PROCESSING)->setStatus('processing');
+            $this->orders->save($order);
+        }
         return $this->json->create()->setData(['state' => $order->getState()]);
     }
 }

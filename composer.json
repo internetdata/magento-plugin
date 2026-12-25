@@ -25,6 +25,7 @@
         "magento/module-authorization": "^100.4",
         "magento/module-checkout": "^100.4",
         "magento/module-config": "^101.2",
+        "magento/module-customer": "^103.0",
         "magento/module-directory": "^100.4",
         "magento/module-login-as-customer-api": "^100.4",
         "magento/module-quote": "^101.2",

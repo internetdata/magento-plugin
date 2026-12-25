@@ -44,7 +44,7 @@ class RefuseQueuedOrder
         foreach ($calls as $call) {
             $quote = $this->cart((string) ($call[0] ?? ''), $isGuest);
             if ($quote !== null) {
-                $this->refusal->ofQueued($quote, $this->billingCountry($quote, $call));
+                $this->refusal->ofQueued($quote, $this->billingCountry($call));
             }
         }
         return $calls;
@@ -62,13 +62,13 @@ class RefuseQueuedOrder
     }
 
     /** @param array<int, mixed> $call its billing address, where it has one, is the order's */
-    private function billingCountry(Quote $quote, array $call): string
+    private function billingCountry(array $call): ?string
     {
         foreach ($call as $parameter) {
             if ($parameter instanceof AddressInterface) {
                 return (string) $parameter->getCountryId();
             }
         }
-        return (string) $quote->getBillingAddress()->getCountryId();
+        return null;
     }
 }

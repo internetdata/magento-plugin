@@ -2,7 +2,8 @@
 # The module in real Magento Open Source, each release beside the others: installed by Composer, its unit tests and
 # Adobe's coding standard run there, and orders placed as a storefront places them, by REST and by GraphQL.
 #   bash scripts/e2e.sh [<magento version>...]
-# The second release named has no multi-source inventory, as many stores don't, so stock is taken before an order exists.
+# The second release named lacks two features many stores turn off: multi-source inventory, so stock is taken before an
+# order exists, and logging in as a customer.
 # With KEEP=1 everything stays up and the addresses are printed, to look at the admin (admin / InternetData1).
 set -euo pipefail
 
@@ -40,7 +41,7 @@ chmod -R a+rX "$work"
 
 cat > "$work/install.sh" <<'INSTALL'
 #!/bin/bash
-# In the Magento container: <host> <with multi-source inventory, y or n>.
+# In the Magento container: <host> <with multi-source inventory and logging in as a customer, y or n>.
 set -euo pipefail
 composer config repositories.0 composer https://mirror.mage-os.org/
 composer config repositories.internetdata '{"type": "path", "url": "/work/module", "options": {"symlink": false}}'
@@ -56,7 +57,8 @@ php bin/magento setup:install --quiet --db-host=db --db-name="$database" --db-us
     --admin-password=InternetData1 --admin-email=admin@example.com --admin-firstname=Ada --admin-lastname=Admin
 # The admin's second factor takes a mail or a phone.
 php bin/magento module:disable --quiet Magento_AdminAdobeImsTwoFactorAuth Magento_TwoFactorAuth
-[ "$2" = y ] || php bin/magento module:disable --quiet --force $(php bin/magento module:status --enabled | grep '^Magento_Inventory')
+[ "$2" = y ] || php bin/magento module:disable --quiet --force \
+    $(php bin/magento module:status --enabled | grep -E '^Magento_(Inventory|LoginAsCustomer)')
 php -r '$file = "app/etc/env.php"; $env = require $file;
     $env["system"]["default"]["internetdata_order_check"]["general"]["api_url"] = "http://stand-in:9001/'"$1"'";
     file_put_contents($file, "<?php\nreturn " . var_export($env, true) . ";\n");'

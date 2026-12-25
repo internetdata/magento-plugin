@@ -6,9 +6,11 @@ namespace InternetData\OrderCheck\Model;
 
 use Magento\Authorization\Model\UserContextInterface;
 use Magento\Checkout\Model\Session;
+use Magento\Customer\Model\Session as CustomerSession;
 use Magento\Framework\App\Area;
 use Magento\Framework\App\Request\Http;
 use Magento\Framework\App\State;
+use Magento\Framework\Module\Manager;
 use Magento\LoginAsCustomerApi\Api\GetLoggedAsCustomerAdminIdInterface;
 use Magento\Quote\Model\Quote;
 use Psr\Log\LoggerInterface;
@@ -29,7 +31,9 @@ class Placement
         private readonly State $state,
         private readonly UserContextInterface $user,
         private readonly GetLoggedAsCustomerAdminIdInterface $staff,
+        private readonly Manager $modules,
         private readonly Session $session,
+        private readonly CustomerSession $customer,
         private readonly Http $request,
         private readonly LoggerInterface $logger,
     ) {
@@ -40,12 +44,13 @@ class Placement
         $area = $this->state->getAreaCode();
         if (!in_array($area, self::AREAS, true)
             || in_array((int) $this->user->getUserType(), self::NOT_BUYERS, true)
-            || $this->staff->execute() > 0) {
+            || $this->isStaff()) {
             return false;
         }
         if ($area === Area::AREA_GRAPHQL || $area === Area::AREA_WEBAPI_SOAP
             || preg_match(self::CART_CALL, (string) $this->request->getServer('REQUEST_URI', '')) === 1
-            || (int) $this->session->getQuoteId() === (int) $quote->getId()) {
+            || (int) $this->session->getQuoteId() === (int) $quote->getId()
+            || $this->isCustomersOwn($quote)) {
             return true;
         }
         // Some payment services place the order from their own server once the buyer has paid. Its address says nothing
@@ -53,5 +58,18 @@ class Placement
         $this->logger->info('InternetData: an order was placed for its buyer, by a payment service say, so where the '
             . 'buyer is wasn\'t checked.');
         return false;
+    }
+
+    /** Staff logged in as a customer. Many stores turn that feature off, and nothing implements the interface then. */
+    private function isStaff(): bool
+    {
+        return $this->modules->isEnabled('Magento_LoginAsCustomer') && $this->staff->execute() > 0;
+    }
+
+    /** Magento's Instant Purchase makes a cart of its own, beside the one in the customer's session. */
+    private function isCustomersOwn(Quote $quote): bool
+    {
+        $customer = (int) $quote->getCustomerId();
+        return $customer > 0 && $customer === (int) $this->customer->getCustomerId();
     }
 }

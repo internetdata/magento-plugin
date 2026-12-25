@@ -30,11 +30,18 @@ class Refusal
      * The same for an order that a queue worker places later, when nothing knows its buyer's address any more. One that
      * would be held is refused too, since there is no order yet to hold.
      *
+     * @param ?string $billingCountry null where the call names no billing address: the cart's own can still change
      * @throws LocalizedException
      */
-    public function ofQueued(Quote $quote, string $billingCountry): void
+    public function ofQueued(Quote $quote, ?string $billingCountry): void
     {
-        $this->judge($quote, $billingCountry, [Settings::REFUSE, Settings::HOLD]);
+        $actions = [Settings::REFUSE, Settings::HOLD];
+        $store = (int) $quote->getStoreId();
+        if ($billingCountry === null && $this->settings->comparesBillingCountry($store)
+            && in_array($this->settings->action($store), $actions, true) && $this->placement->isByBuyer($quote)) {
+            throw new LocalizedException(__('An order sent this way has to name its billing address.'), null, self::CODE);
+        }
+        $this->judge($quote, (string) $billingCountry, $actions);
     }
 
     /**

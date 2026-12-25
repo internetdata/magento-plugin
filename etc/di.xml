@@ -7,6 +7,12 @@
     <type name="Magento\WebapiAsync\Controller\Rest\Asynchronous\InputParamsResolver">
         <plugin name="internetdata_refuse_queued_order" type="InternetData\OrderCheck\Plugin\RefuseQueuedOrder"/>
     </type>
+    <type name="InternetData\OrderCheck\Model\Placement">
+        <arguments>
+            <!-- Made only when it's asked, which a store without Magento_LoginAsCustomer never does. -->
+            <argument name="staff" xsi:type="object">Magento\LoginAsCustomerApi\Api\GetLoggedAsCustomerAdminIdInterface\Proxy</argument>
+        </arguments>
+    </type>
     <type name="Magento\Sales\Model\ResourceModel\Order\Handler\State">
         <plugin name="internetdata_hold_paid_order" type="InternetData\OrderCheck\Plugin\HoldPaidOrder"/>
     </type>

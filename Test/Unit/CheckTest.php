@@ -17,11 +17,13 @@ use InternetData\OrderCheck\Model\Verdict;
 use InternetData\Result;
 use Magento\Authorization\Model\UserContextInterface;
 use Magento\Checkout\Model\Session;
+use Magento\Customer\Model\Session as CustomerSession;
 use Magento\Framework\App\CacheInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\Request\Http;
 use Magento\Framework\App\State;
 use Magento\Framework\Encryption\EncryptorInterface;
+use Magento\Framework\Module\Manager;
 use Magento\LoginAsCustomerApi\Api\GetLoggedAsCustomerAdminIdInterface;
 use Magento\Quote\Model\Quote;
 use PHPUnit\Framework\TestCase;
@@ -117,6 +119,9 @@ class CheckTest extends TestCase
             // Cloudflare names its caller in a header of its own, and what stands before its edge can be forged.
             ['173.245.48.9', '9.9.9.9', '1.1.1.1', '1.1.1.1'], ['127.0.0.1', '9.9.9.9, 173.245.48.9', '1.1.1.1', '1.1.1.1'],
             ['127.0.0.1', "9.9.9.9, $worker, 173.245.48.9", $worker, $worker], ['8.8.8.8', '', '1.1.1.1', '8.8.8.8'],
+            // With that header dropped on the way, the address the edge added itself, and never the edge.
+            ['173.245.48.9', '9.9.9.9, 1.1.1.1', '', '1.1.1.1'], ['127.0.0.1', '1.1.1.1, 173.245.48.9', '', '1.1.1.1'],
+            ['173.245.48.9', '', '', null], ['127.0.0.1', '173.245.48.9', '', null],
             // A WARP user comes from Cloudflare's network, but from none of its edge's addresses.
             ['104.28.1.1', '', '1.1.1.1', '104.28.1.1'],
             // Fastly is no proxy of a store that doesn't say so.
@@ -146,11 +151,16 @@ class CheckTest extends TestCase
             'an integration' => ['webapi_rest', $user::USER_TYPE_INTEGRATION, '/rest/V1/carts/mine/order', 0, 0, false],
             'staff in the admin' => ['adminhtml', $user::USER_TYPE_ADMIN, '/admin/sales/order_create/save', 0, 0, false],
             'staff logged in as a customer' => ['frontend', $user::USER_TYPE_CUSTOMER, '/checkout', 7, 3, false],
+            'a customer, by Instant Purchase' => ['frontend', null, '/instantpurchase/button/placeOrder', 8, 0, true, 5],
+            'a service, for a customer' => ['frontend', null, '/pay/callback', 0, 0, false, 0],
+            'a customer, for another one' => ['frontend', null, '/pay/callback', 0, 0, false, 6],
             'a cron job' => ['crontab', null, '', 0, 0, false],
         ];
         $quote = $this->createStub(Quote::class);
         $quote->method('getId')->willReturn('7');
-        foreach ($cases as $who => [$area, $type, $uri, $cart, $admin, $expected]) {
+        $quote->method('__call')->willReturnCallback(static fn (string $name): ?string => $name === 'getCustomerId' ? '5' : null);
+        foreach ($cases as $who => $case) {
+            [$area, $type, $uri, $cart, $admin, $expected] = $case;
             $state = $this->createStub(State::class);
             $state->method('getAreaCode')->willReturn($area);
             $context = $this->createStub(UserContextInterface::class);
@@ -161,8 +171,19 @@ class CheckTest extends TestCase
             $session->method('getQuoteId')->willReturn($cart);
             $request = $this->createStub(Http::class);
             $request->method('getServer')->willReturn($uri);
-            $placement = new Placement($state, $context, $staff, $session, $request, new NullLogger());
+            $customer = $this->createStub(CustomerSession::class);
+            $customer->method('getCustomerId')->willReturn($case[6] ?? null);
+            $modules = $this->createStub(Manager::class);
+            $modules->method('isEnabled')->willReturn(true);
+            $logger = new NullLogger();
+            $placement = new Placement($state, $context, $staff, $modules, $session, $customer, $request, $logger);
             $this->assertSame($expected, $placement->isByBuyer($quote), $who);
+            // Without Magento_LoginAsCustomer nothing implements the interface, so it is never asked.
+            $none = $this->createStub(GetLoggedAsCustomerAdminIdInterface::class);
+            $none->method('execute')->willThrowException(new \RuntimeException('Cannot instantiate interface'));
+            $off = $this->createStub(Manager::class);
+            $placement = new Placement($state, $context, $none, $off, $session, $customer, $request, $logger);
+            $this->assertSame($admin > 0 || $expected, $placement->isByBuyer($quote), "$who, with no such module");
         }
     }
 

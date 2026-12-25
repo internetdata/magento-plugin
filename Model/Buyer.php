@@ -33,20 +33,20 @@ class Buyer
         $proxies = Address::blocks([
             ...$this->settings->trustedProxies(), ...($this->settings->isBehindFastly() ? Ranges::FASTLY : []),
         ]);
+        $hops = array_values(array_filter(array_map('trim', explode(',', $forwarded)), 'strlen'));
         $buyer = Address::normalize($peer);
-        foreach (array_reverse(array_filter(array_map('trim', explode(',', $forwarded)), 'strlen')) as $hop) {
-            if ($buyer === null || !(Bogon::isBogon($buyer) || Address::inBlocks($buyer, $proxies))) {
-                break;
-            }
-            $before = Address::normalize($hop);
+        while ($buyer !== null && $hops !== [] && (Bogon::isBogon($buyer) || Address::inBlocks($buyer, $proxies))) {
+            $before = Address::normalize((string) end($hops));
             if ($before === null) {
                 break;
             }
+            array_pop($hops);
             $buyer = $before;
         }
         if ($buyer !== null && Address::inBlocks($buyer, Address::blocks(Ranges::CLOUDFLARE))) {
-            // Cloudflare's edge, which names its caller here whatever the caller sent, unlike in X-Forwarded-For.
-            return Address::normalize($connecting) ?? $buyer;
+            // Cloudflare's edge, which names its caller here whatever the caller sent. Where something on the way drops that
+            // header, the edge's caller is the last address left in X-Forwarded-For. The edge itself is never the buyer.
+            return Address::normalize($connecting) ?? Address::normalize((string) end($hops));
         }
         return $buyer;
     }
