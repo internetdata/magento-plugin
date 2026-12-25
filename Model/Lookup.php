@@ -15,7 +15,7 @@ use Psr\Http\Message\RequestInterface;
 /** One lookup by InternetData's PHP SDK, named as this module's. */
 class Lookup
 {
-    public const VERSION = '1.0.0';
+    public const VERSION = '1.0.1';
 
     /** A buyer is waiting: a lookup gets this many seconds, and no second try, which could wait as long as it is told. */
     private const TIMEOUT = 3.0;
