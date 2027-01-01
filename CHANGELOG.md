@@ -2,6 +2,16 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 1.1.0 - 2027-01-01
+
+### Features
+
+- Turn on **Skip Proxy Checks on Carrier Networks** in **InternetData Order Check** when shoppers share an IP address with a proxy. This also skips proxies on a carrier’s home connections. The setting starts off. ([`a863d1a`](https://github.com/internetdata/magento-plugin/commit/a863d1a0f5a79162c1f97ab0ebb0186febe96a8d))
+
+### Fixes
+
+- The hosting rule no longer catches orders from a VPN. Select the VPN rule to keep checking those orders. ([`a863d1a`](https://github.com/internetdata/magento-plugin/commit/a863d1a0f5a79162c1f97ab0ebb0186febe96a8d))
+
 ## 1.0.1 - 2026-12-25
 
 **Update from 1.0.0.** It placed orders sent through Magento's asynchronous REST API, which is on by default and open to guests, with no check at all, and it stopped every order on a store with Magento's Login as Customer turned off.
