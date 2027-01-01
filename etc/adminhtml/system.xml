@@ -34,6 +34,12 @@
                     <can_be_empty>1</can_be_empty>
                     <comment><![CDATA[A free key answers Tor and privacy relays. The others take a <a href="https://internetdata.io/pricing" target="_blank">paid plan</a> that includes them.]]></comment>
                 </field>
+                <field id="skip_carrier_proxies" translate="label comment" type="select" sortOrder="15"
+                       showInDefault="1" showInWebsite="1" showInStore="1" canRestore="1">
+                    <label>Skip Proxy Checks on Carrier Networks</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Many phones can share one IP address with a proxy. This also skips proxies on home connections the carrier provides.</comment>
+                </field>
                 <field id="billing_country" translate="label comment" type="select" sortOrder="20"
                        showInDefault="1" showInWebsite="1" showInStore="1" canRestore="1">
                     <label>From Another Country Than It's Billed To</label>

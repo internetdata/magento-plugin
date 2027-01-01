@@ -28,6 +28,7 @@ To keep the key out of the database, set it with `bin/magento config:set --lock-
 | Setting | An order matches when |
 |---|---|
 | Placed Through | It comes through any of these you choose: a VPN, Tor, a public, residential, mobile, datacenter or ISP proxy, a hosting or cloud server, a privacy relay. |
+| Skip Proxy Checks on Carrier Networks | Many phones can share one IP address with a proxy. Choose **Yes** to skip all five proxy rules when InternetData identifies a carrier network. That can include home connections too. The other rules still apply. The default is **No**. |
 | From Another Country Than It's Billed To | The billing address is in another country. People also travel, so holding suits this one better than refusing. |
 | By Country, Countries | It comes from one of the countries you list, or from any other than those. |
 | Never Match | Never, for the addresses, ranges and AS numbers listed here, such as `203.0.113.7`, `2001:db8::/32` or `AS15169`. |
@@ -43,7 +44,7 @@ Each can differ by website and store view. **Trusted Proxies** is for the whole 
 - **Magento's asynchronous API.** An order sent to `/rest/<store>/async/V1` is checked as it is sent, since Magento places it later, from a queue, when the buyer's address is gone. One you would hold is refused there, and none gets a note. With **From Another Country Than It's Billed To** on, the call has to name the billing address.
 - **On hold.** The order is held as it is placed, or once it's paid where the buyer pays afterwards. Release it with **Unhold**, and it stays released.
 - **The note.** It's in the order's comments, where only you see it: `InternetData: placed through a VPN (mullvad), from NL, 31173 Services AB, 185.65.134.1.`
-- **Privacy relays.** A relay, such as iCloud Private Relay, is judged as a relay alone, though it runs on a hosting network.
+- **VPNs and privacy relays.** The hosting rule skips VPNs and privacy relays. Choose them separately under **Placed Through**. The proxy rules also skip relays such as iCloud Private Relay.
 - **What your plan leaves out.** A rule on something your key isn't answered matches no order, and `var/log/system.log` says so once a day.
 - **Failures.** A lookup gets three seconds. `var/log/system.log` has each one that failed.
 - **Territories.** An address in Puerto Rico may be billed to the United States, and one in Réunion to France: the two count as the same country.

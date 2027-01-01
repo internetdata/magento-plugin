@@ -70,6 +70,11 @@ class Settings
         return $this->value('rules/countries_mode', $store) === self::COUNTRIES_ALLOW;
     }
 
+    public function skipsCarrierProxies(?int $store = null): bool
+    {
+        return $this->value('rules/skip_carrier_proxies', $store) === '1';
+    }
+
     public function comparesBillingCountry(?int $store = null): bool
     {
         return $this->value('rules/billing_country', $store) === '1';

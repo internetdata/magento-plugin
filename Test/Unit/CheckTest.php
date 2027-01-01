@@ -187,14 +187,37 @@ class CheckTest extends TestCase
         }
     }
 
+    public function testCarrierProxies(): void
+    {
+        $proxies = ['pubproxy', 'resproxy', 'mobproxy', 'dcproxy', 'ispproxy'];
+        $rules = ['signals' => implode(',', $proxies) . ',tor', 'skip_carrier_proxies' => '1'];
+        foreach ($proxies as $proxy) {
+            $flags = ['is' . ucfirst($proxy) => true];
+            $shared = self::answer($flags + ['isCarrier' => true]);
+            $this->assertNull($this->verdict($rules, $shared), $proxy);
+            $this->assertSame([$proxy], $this->verdict(['signals' => $proxy], $shared)->signals);
+            $this->assertSame([$proxy], $this->verdict($rules, self::answer($flags))->signals);
+            $this->assertSame([$proxy], $this->verdict($rules, self::answer($flags + ['isCarrier' => false]))->signals);
+        }
+        $tor = self::answer(['isCarrier' => true, 'isResproxy' => true, 'isTor' => true]);
+        $this->assertSame(['tor'], $this->verdict($rules, $tor)->signals);
+    }
+
+    public function testHostingAloneDoesNotMatchAVpn(): void
+    {
+        $vpn = self::answer(['isVpn' => true, 'isHosting' => true]);
+        $this->assertNull($this->verdict(['signals' => 'hosting'], $vpn));
+        $this->assertSame(['hosting'], $this->verdict(['signals' => 'hosting'], self::answer(['isHosting' => true]))->signals);
+    }
+
     public function testSignals(): void
     {
         $rules = ['signals' => 'vpn,tor,hosting,resproxy'];
         $this->assertNull($this->verdict($rules, self::answer()));
         $found = $this->verdict($rules, self::answer(['isVpn' => true, 'isHosting' => true, 'vpn' => new ClassDetail(provider: 'mullvad')]));
-        $this->assertSame(['vpn', 'hosting'], $found->signals);
+        $this->assertSame(['vpn'], $found->signals);
         $this->assertSame(
-            'InternetData: placed through a VPN (mullvad), a hosting or cloud server, from NL, 31173 Services AB, 185.65.134.1.',
+            'InternetData: placed through a VPN (mullvad), from NL, 31173 Services AB, 185.65.134.1.',
             (string) $found->note(),
         );
         $this->assertStringContainsString('Turn it off', (string) $found->message());

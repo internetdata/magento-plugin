@@ -14,14 +14,23 @@ class Signals
         'vpn', 'tor', 'pubproxy', 'resproxy', 'mobproxy', 'dcproxy', 'ispproxy', 'hosting', 'relay',
     ];
 
-    /** A relay's own addresses are on hosting networks, and shared with proxies' users. */
-    private const NOT_FOR_RELAYS = ['hosting', 'pubproxy', 'resproxy', 'mobproxy', 'dcproxy', 'ispproxy'];
+    private const PROXIES = ['pubproxy', 'resproxy', 'mobproxy', 'dcproxy', 'ispproxy'];
 
     /** Whether a signal holds, or null where the plan doesn't answer it. */
-    public static function holds(string $signal, Result $result): ?bool
+    public static function holds(string $signal, Result $result, bool $skipCarrierProxies = false): ?bool
     {
         $holds = $result->{'is' . ucfirst($signal)};
-        return $holds === true && $result->isRelay && in_array($signal, self::NOT_FOR_RELAYS, true) ? false : $holds;
+        if ($holds !== true) {
+            return $holds;
+        }
+        if ($signal === 'hosting') {
+            return !$result->isRelay && $result->isVpn !== true;
+        }
+        // A proxy can share its address with everyone using a relay or a carrier's gateway.
+        if (in_array($signal, self::PROXIES, true)) {
+            return !$result->isRelay && !($skipCarrierProxies && $result->isCarrier === true);
+        }
+        return true;
     }
 
     /** The provider the answer names for a signal, such as mullvad, or an empty string. */

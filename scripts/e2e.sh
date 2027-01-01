@@ -96,6 +96,7 @@ run() {
     settings general/action=note && shop note || return 1
     settings general/action=hold && shop hold || return 1
     settings general/action=refuse && shop refuse || return 1
+    settings rules/signals=resproxy,hosting rules/skip_carrier_proxies=1 && shop shared || return 1
     settings rules/signals=vpn rules/billing_country=1 rules/countries=SE,KP rules/allowlist='AS39351 # our office' \
         rules/fail_closed=1 rules/message='Ask us.' && shop rules || return 1
     if magento config:set internetdata_order_check/rules/allowlist 'our office' > /dev/null 2>&1; then

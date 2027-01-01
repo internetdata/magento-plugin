@@ -64,8 +64,9 @@ class Check implements ResetAfterRequestInterface
     {
         $matched = [];
         $unanswered = [];
+        $skipCarrierProxies = $this->settings->skipsCarrierProxies($store);
         foreach ($this->settings->signals($store) as $signal) {
-            $holds = Signals::holds($signal, $result);
+            $holds = Signals::holds($signal, $result, $skipCarrierProxies);
             if ($holds === null) {
                 $unanswered[] = (string) Signals::label($signal);
             } elseif ($holds) {

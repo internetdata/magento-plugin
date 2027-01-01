@@ -9,6 +9,8 @@ const answers = {
     '171.25.193.25': { ...basic('171.25.193.25', 'SE'), is_tor: true, tor: { confidence: 'high', last_seen: '2026-12-23' } },
     '8.8.8.8': { ...basic('8.8.8.8', 'US'), is_vpn: false, is_hosting: false, vpn: {} },
     '81.2.69.142': { ...basic('81.2.69.142', 'GB'), is_vpn: false, is_hosting: false, vpn: {} },
+    '85.255.232.1': { ...basic('85.255.232.1', 'GB'), is_resproxy: true, is_carrier: true },
+    '81.2.69.161': { ...basic('81.2.69.161', 'GB'), is_resproxy: true, is_carrier: false },
 };
 const calls = [];
 

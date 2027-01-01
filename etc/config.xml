@@ -8,6 +8,7 @@
             </general>
             <rules>
                 <signals>vpn,tor,pubproxy,resproxy,dcproxy,hosting</signals>
+                <skip_carrier_proxies>0</skip_carrier_proxies>
                 <countries_mode>block</countries_mode>
                 <billing_country>0</billing_country>
                 <fail_closed>0</fail_closed>

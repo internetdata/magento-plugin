@@ -34,6 +34,8 @@ General,General
 "An order matches when any one of these does.","An order matches when any one of these does."
 "Placed Through","Placed Through"
 "A free key answers Tor and privacy relays. The others take a <a href=""https://internetdata.io/pricing"" target=""_blank"">paid plan</a> that includes them.","A free key answers Tor and privacy relays. The others take a <a href=""https://internetdata.io/pricing"" target=""_blank"">paid plan</a> that includes them."
+"Skip Proxy Checks on Carrier Networks","Skip Proxy Checks on Carrier Networks"
+"Many phones can share one IP address with a proxy. This also skips proxies on home connections the carrier provides.","Many phones can share one IP address with a proxy. This also skips proxies on home connections the carrier provides."
 "From Another Country Than It's Billed To","From Another Country Than It's Billed To"
 "Answered on a free key. People also travel, so holding suits this better than refusing.","Answered on a free key. People also travel, so holding suits this better than refusing."
 "By Country","By Country"

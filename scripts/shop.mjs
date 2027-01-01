@@ -124,6 +124,7 @@ const order = async (id) => (await rest('GET', `orders/${id}`, undefined, { toke
 const notes = (one) => one.status_histories.map((history) => history.comment).filter(Boolean);
 
 if (mode === 'refuse') {
+    assert.match((await buy('85.255.232.1')).refused, /VPN, a proxy or Tor/);
     assert.equal((await buy('185.65.134.1')).refused, 'Your order can\'t be placed through a VPN, a proxy or Tor. Turn it off and try again.');
     assert.match((await buy('171.25.193.25')).refused, /VPN, a proxy or Tor/);
     assert.match(await buyByGraphql('185.65.134.1'), /through a VPN, a proxy or Tor/);
@@ -164,6 +165,11 @@ if (mode === 'refuse') {
     // Nothing of the buyer's, or of the order's, goes along.
     assert.deepEqual(made[0].headers, ['accept', 'authorization', 'content-type', 'host', 'user-agent']);
 }
+if (mode === 'shared') {
+    assert.ok((await buy('85.255.232.1')).id > 0);
+    assert.match((await buy('81.2.69.161')).refused, /VPN, a proxy or Tor/);
+    assert.ok((await buy('185.65.134.1')).id > 0);
+}
 if (mode === 'rules') {
     // Refusing by a billing country that differs, by a country list, with a network never matched, and closed on failure.
     assert.equal((await buy('81.2.69.142', { country: 'US' })).refused, 'Ask us.');
@@ -182,7 +188,7 @@ if (mode === 'hold') {
     const { id } = await buy('185.65.134.1');
     const held = await order(id);
     assert.deepEqual([held.state, held.status], ['holded', 'holded']);
-    assert.ok(notes(held).includes('InternetData: placed through a VPN (mullvad), a hosting or cloud server, from NL, 31173 Services AB, 185.65.134.1.'), JSON.stringify(notes(held)));
+    assert.ok(notes(held).includes('InternetData: placed through a VPN (mullvad), from NL, 31173 Services AB, 185.65.134.1.'), JSON.stringify(notes(held)));
     assert.ok(notes(held).includes('InternetData: held for review.'));
     assert.deepEqual(held.status_histories.map((history) => history.status), ['holded', 'pending']);
     // Released, it stays released through later saves.
