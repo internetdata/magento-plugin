@@ -60,14 +60,29 @@ class Hold
 
     /**
      * Some payment modules move an order on to processing themselves, in the request that placed it or in one days later.
-     * That is no release, which clears the state the order had before its hold.
+     * That is no release, which clears the state the order had before its hold. What they moved it to is what a release
+     * then gives back.
      */
     private function holdAgain(Order $order): void
     {
-        if ($this->isHeld($order) && $order->getState() === Order::STATE_PROCESSING) {
-            $order->setState(Order::STATE_HOLDED)
-                ->setStatus($order->getConfig()->getStateDefaultStatus(Order::STATE_HOLDED));
+        if (!$this->isHeld($order) || $order->getState() !== Order::STATE_PROCESSING || $this->isRefunded($order)) {
+            return;
         }
+        $held = $order->getConfig()->getStateDefaultStatus(Order::STATE_HOLDED);
+        $status = $order->getStatus();
+        $order->setHoldBeforeState(Order::STATE_PROCESSING)
+            ->setHoldBeforeStatus($status === $held
+                ? $order->getConfig()->getStateDefaultStatus(Order::STATE_PROCESSING)
+                : $status)
+            ->setState(Order::STATE_HOLDED)
+            ->setStatus($held);
+        $order->addCommentToStatusHistory((string) __('InternetData: still held for review. Use Unhold to release it.'));
+    }
+
+    /** Magento closes an order that is refunded in full, but never one on hold. */
+    private function isRefunded(Order $order): bool
+    {
+        return (float) $order->getBaseTotalRefunded() > 0 && !$order->canCreditmemo() && !$order->canInvoice();
     }
 
     /** Whether this module holds the order and nobody has released it, whatever state it is in just now. */

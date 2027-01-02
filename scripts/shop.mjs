@@ -193,10 +193,13 @@ if (mode === 'hold') {
     assert.deepEqual(held.status_histories.map((history) => history.status), ['holded', 'pending']);
     // One held as it was placed stays held too.
     await callback(`paid?order=${id}&captured=1&moves=1`);
-    assert.equal((await order(id)).state, 'holded');
-    // Released, it stays released through later saves.
+    const moved = await order(id);
+    assert.equal(moved.state, 'holded');
+    assert.ok(notes(moved).includes('InternetData: still held for review. Use Unhold to release it.'), JSON.stringify(notes(moved)));
+    // Released, it is where the module moved it, and stays released through later saves.
     assert.equal((await rest('POST', `orders/${id}/unhold`, {}, { token: admin })).body, true);
-    assert.equal((await order(id)).state, 'new');
+    const freed = await order(id);
+    assert.deepEqual([freed.state, freed.status], ['processing', 'processing']);
     assert.equal(typeof (await rest('POST', `order/${id}/invoice`, { capture: true }, { token: admin })).body, 'string');
     assert.equal((await order(id)).state, 'processing');
     assert.equal((await order((await buy('8.8.8.8')).id)).state, 'new');
@@ -226,6 +229,12 @@ if (mode === 'hold') {
         const done = await order(later.id);
         assert.deepEqual([done.state, done.total_due], [released, 0], sku);
     }
+    // One refunded in full by the service is closed, with nothing left to review.
+    const back = await buy('185.65.134.1', { sku: 'mug', pay: 'internetdata_test' });
+    await callback(`paid?order=${back.id}`);
+    assert.equal((await order(back.id)).state, 'holded');
+    await callback(`paid?order=${back.id}&captured=1&refunded=1`);
+    assert.equal((await order(back.id)).state, 'closed');
 }
 if (mode === 'note') {
     const noted = await order((await buy('171.25.193.25')).id);
