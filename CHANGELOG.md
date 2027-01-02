@@ -2,6 +2,15 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 1.1.2 - 2027-01-02
+
+### Fixes
+
+- Close an order of virtual products that is refunded in full while on hold. It ended as Complete, as though somebody had released it ([`d082f1e`](https://github.com/internetdata/magento-plugin/commit/d082f1ea0f8b98a150d4574458998af507851900))
+- Keep an order on hold when money is given back for no items and the goods could still go out ([`d082f1e`](https://github.com/internetdata/magento-plugin/commit/d082f1ea0f8b98a150d4574458998af507851900))
+- Leave an order alone once all its goods have shipped. One that a payment module had taken off hold could go back on hold as it was shipped ([`d082f1e`](https://github.com/internetdata/magento-plugin/commit/d082f1ea0f8b98a150d4574458998af507851900))
+- Give an order a processing status on **Unhold** where a payment module had changed its state alone ([`d082f1e`](https://github.com/internetdata/magento-plugin/commit/d082f1ea0f8b98a150d4574458998af507851900))
+
 ## 1.1.1 - 2027-01-02
 
 **Update if you hold orders, or if you take PayPal Payflow Link or Advanced.** A buyer who had paid by Payflow could be told that the payment was declined, and pay twice. An order that a payment module had taken off hold by itself goes back on hold the next time it's saved, so look for those under **On Hold** and release them with **Unhold**.
