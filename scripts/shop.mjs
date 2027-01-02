@@ -229,12 +229,15 @@ if (mode === 'hold') {
         const done = await order(later.id);
         assert.deepEqual([done.state, done.total_due], [released, 0], sku);
     }
-    // One refunded in full by the service is closed, with nothing left to review.
-    const back = await buy('185.65.134.1', { sku: 'mug', pay: 'internetdata_test' });
-    await callback(`paid?order=${back.id}`);
-    assert.equal((await order(back.id)).state, 'holded');
-    await callback(`paid?order=${back.id}&captured=1&refunded=1`);
-    assert.equal((await order(back.id)).state, 'closed');
+    // One refunded in full by the service is closed, with nothing left to review. A virtual one is not completed.
+    for (const sku of ['mug', 'ebook']) {
+        const back = await buy('185.65.134.1', { sku: sku, pay: 'internetdata_test' });
+        await callback(`paid?order=${back.id}`);
+        assert.equal((await order(back.id)).state, 'holded', sku);
+        await callback(`paid?order=${back.id}&captured=1&refunded=1`);
+        const closed = await order(back.id);
+        assert.deepEqual([closed.state, closed.status], ['closed', 'closed'], `${sku}, refunded`);
+    }
 }
 if (mode === 'note') {
     const noted = await order((await buy('171.25.193.25')).id);

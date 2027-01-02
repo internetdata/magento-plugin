@@ -65,24 +65,38 @@ class Hold
      */
     private function holdAgain(Order $order): void
     {
-        if (!$this->isHeld($order) || $order->getState() !== Order::STATE_PROCESSING || $this->isRefunded($order)) {
+        if (!$this->isHeld($order) || $order->getState() !== Order::STATE_PROCESSING) {
             return;
         }
-        $held = $order->getConfig()->getStateDefaultStatus(Order::STATE_HOLDED);
+        if ($this->isRefunded($order)) {
+            // Left to Magento, an order of virtual products would be completed, as though somebody had released it.
+            $order->setState(Order::STATE_CLOSED)
+                ->setStatus($order->getConfig()->getStateDefaultStatus(Order::STATE_CLOSED));
+            return;
+        }
+        // Its goods have gone out, so a hold would only keep staff from finishing or refunding it.
+        if (!$order->getIsVirtual() && !$order->canShip()) {
+            return;
+        }
         $status = $order->getStatus();
+        if (!in_array($status, $order->getConfig()->getStateStatuses(Order::STATE_PROCESSING, false), true)) {
+            // The state alone was moved. A status the order was held with as processing is still the one to give back.
+            $status = $order->getHoldBeforeState() === Order::STATE_PROCESSING
+                ? $order->getHoldBeforeStatus()
+                : $order->getConfig()->getStateDefaultStatus(Order::STATE_PROCESSING);
+        }
         $order->setHoldBeforeState(Order::STATE_PROCESSING)
-            ->setHoldBeforeStatus($status === $held
-                ? $order->getConfig()->getStateDefaultStatus(Order::STATE_PROCESSING)
-                : $status)
+            ->setHoldBeforeStatus($status)
             ->setState(Order::STATE_HOLDED)
-            ->setStatus($held);
+            ->setStatus($order->getConfig()->getStateDefaultStatus(Order::STATE_HOLDED));
         $order->addCommentToStatusHistory((string) __('InternetData: still held for review. Use Unhold to release it.'));
     }
 
-    /** Magento closes an order that is refunded in full, but never one on hold. */
+    /** Refunded in full with nothing left to ship. Money given back for no items leaves goods that could still go out. */
     private function isRefunded(Order $order): bool
     {
-        return (float) $order->getBaseTotalRefunded() > 0 && !$order->canCreditmemo() && !$order->canInvoice();
+        return (float) $order->getBaseTotalRefunded() > 0 && !$order->canCreditmemo() && !$order->canInvoice()
+            && !$order->canShip();
     }
 
     /** Whether this module holds the order and nobody has released it, whatever state it is in just now. */
