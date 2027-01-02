@@ -191,6 +191,9 @@ if (mode === 'hold') {
     assert.ok(notes(held).includes('InternetData: placed through a VPN (mullvad), from NL, 31173 Services AB, 185.65.134.1.'), JSON.stringify(notes(held)));
     assert.ok(notes(held).includes('InternetData: held for review.'));
     assert.deepEqual(held.status_histories.map((history) => history.status), ['holded', 'pending']);
+    // One held as it was placed stays held too.
+    await callback(`paid?order=${id}&captured=1&moves=1`);
+    assert.equal((await order(id)).state, 'holded');
     // Released, it stays released through later saves.
     assert.equal((await rest('POST', `orders/${id}/unhold`, {}, { token: admin })).body, true);
     assert.equal((await order(id)).state, 'new');
@@ -208,8 +211,17 @@ if (mode === 'hold') {
         const later = await buy('185.65.134.1', { sku: sku, pay: 'internetdata_test' });
         const open = await order(later.id);
         assert.deepEqual([open.state, notes(open).length], [waiting, 1], sku);
-        await callback(`paid?order=${later.id}${moves}`);
+        const { number } = await callback(`paid?order=${later.id}${moves}`);
         assert.equal((await order(later.id)).state, 'holded', sku);
+        // A payment module that moves it on in a request of its own, later, releases nothing.
+        await callback(`paid?order=${later.id}&captured=1&moves=1`);
+        assert.equal((await order(later.id)).state, 'holded', `${sku}, moved on`);
+        // Payflow's buyer, back from paying, is sent to the success page and not told to pay again.
+        const back = await fetch(`${base}/paypal/payflow/returnUrl?INVNUM=${number}&USER2=ours`, { headers: from('185.65.134.1') });
+        const page = await back.text();
+        assert.match(page, /goToSuccessPage = '1'/, page.slice(0, 1500));
+        assert.match(page, /message: ''/);
+        assert.equal((await order(later.id)).state, 'holded', `${sku}, seen by its buyer`);
         assert.equal((await rest('POST', `orders/${later.id}/unhold`, {}, { token: admin })).body, true);
         const done = await order(later.id);
         assert.deepEqual([done.state, done.total_due], [released, 0], sku);

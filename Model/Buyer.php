@@ -48,6 +48,7 @@ class Buyer
             // header, the edge's caller is the last address left in X-Forwarded-For. The edge itself is never the buyer.
             return Address::normalize($connecting) ?? Address::normalize((string) end($hops));
         }
-        return $buyer;
+        // A trusted proxy that says nothing of who it speaks for is no buyer either.
+        return $buyer !== null && Address::inBlocks($buyer, $proxies) ? null : $buyer;
     }
 }

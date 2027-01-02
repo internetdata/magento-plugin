@@ -24,14 +24,17 @@ class Paid implements HttpGetActionInterface
     public function execute(): ResultInterface
     {
         $order = $this->orders->get((int) $this->request->getParam('order'));
-        $order->getPayment()->setTransactionId('paid-' . $order->getEntityId())
-            ->registerCaptureNotification($order->getBaseGrandTotal(), true);
-        $this->orders->save($order);
+        if ($this->request->getParam('captured') === null) {
+            $order->getPayment()->setTransactionId('paid-' . $order->getEntityId())
+                ->setAdditionalInformation('secure_silent_post_hash', 'ours')
+                ->registerCaptureNotification($order->getBaseGrandTotal(), true);
+            $this->orders->save($order);
+        }
         if ($this->request->getParam('moves') !== null) {
             // As many services' modules do, whatever the order's state is by then.
             $order->setState(Order::STATE_PROCESSING)->setStatus('processing');
             $this->orders->save($order);
         }
-        return $this->json->create()->setData(['state' => $order->getState()]);
+        return $this->json->create()->setData(['state' => $order->getState(), 'number' => $order->getIncrementId()]);
     }
 }

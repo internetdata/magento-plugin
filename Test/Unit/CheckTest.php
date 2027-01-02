@@ -116,6 +116,8 @@ class CheckTest extends TestCase
             ['fe80::1%eth0', '1.1.1.1', '', '1.1.1.1'], ['203.0.113.9', '1.1.1.1, 10.0.0.9', '', '1.1.1.1'],
             ['2001:db8::1', '1.1.1.1:4711', '', '1.1.1.1'], ['10.0.0.1', '1.1.1.1, unknown', '', '10.0.0.1'],
             ['', '1.1.1.1', '', null],
+            // A trusted proxy with a public address that names nobody is no buyer.
+            ['203.0.113.9', '', '', null], ['203.0.113.9', 'unknown', '', null],
             // Cloudflare names its caller in a header of its own, and what stands before its edge can be forged.
             ['173.245.48.9', '9.9.9.9', '1.1.1.1', '1.1.1.1'], ['127.0.0.1', '9.9.9.9, 173.245.48.9', '1.1.1.1', '1.1.1.1'],
             ['127.0.0.1', "9.9.9.9, $worker, 173.245.48.9", $worker, $worker], ['8.8.8.8', '', '1.1.1.1', '8.8.8.8'],
@@ -154,6 +156,9 @@ class CheckTest extends TestCase
             'a customer, by Instant Purchase' => ['frontend', null, '/instantpurchase/button/placeOrder', 8, 0, true, 5],
             'a service, for a customer' => ['frontend', null, '/pay/callback', 0, 0, false, 0],
             'a customer, for another one' => ['frontend', null, '/pay/callback', 0, 0, false, 6],
+            'a customer\'s app, by a payment module' => ['webapi_rest', $user::USER_TYPE_CUSTOMER, '/rest/V1/pay/order', 0, 0, true, null, 5],
+            'an app, for another customer' => ['webapi_rest', $user::USER_TYPE_CUSTOMER, '/rest/V1/pay/order', 0, 0, false, null, 6],
+            'a guest, by a button on a product' => ['frontend', null, '/paymentservicespaypal/smartbuttons/placeorder', 8, 0, true],
             'a cron job' => ['crontab', null, '', 0, 0, false],
         ];
         $quote = $this->createStub(Quote::class);
@@ -165,12 +170,14 @@ class CheckTest extends TestCase
             $state->method('getAreaCode')->willReturn($area);
             $context = $this->createStub(UserContextInterface::class);
             $context->method('getUserType')->willReturn($type);
+            $context->method('getUserId')->willReturn($case[7] ?? null);
             $staff = $this->createStub(GetLoggedAsCustomerAdminIdInterface::class);
             $staff->method('execute')->willReturn($admin);
             $session = $this->createStub(Session::class);
             $session->method('getQuoteId')->willReturn($cart);
             $request = $this->createStub(Http::class);
             $request->method('getServer')->willReturn($uri);
+            $request->method('getFullActionName')->willReturn(str_replace('/', '_', ltrim($uri, '/')));
             $customer = $this->createStub(CustomerSession::class);
             $customer->method('getCustomerId')->willReturn($case[6] ?? null);
             $modules = $this->createStub(Manager::class);

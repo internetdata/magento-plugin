@@ -5,20 +5,16 @@ declare(strict_types=1);
 namespace InternetData\OrderCheck\Model;
 
 use Magento\Framework\Exception\LocalizedException;
-use Magento\Framework\ObjectManager\ResetAfterRequestInterface;
 use Magento\Sales\Model\Order;
 
 /**
  * Puts an order that matched on hold, once. A held order takes no payment, so one its buyer has yet to pay for waits
  * until it is paid.
  */
-class Hold implements ResetAfterRequestInterface
+class Hold
 {
     public const WAITING = 'waiting';
     private const DONE = 'done';
-
-    /** @var array<int, true> the orders this request has held */
-    private array $held = [];
 
     /** As an order is placed. */
     public function placed(Order $order): void
@@ -60,34 +56,35 @@ class Hold implements ResetAfterRequestInterface
         $check = json_decode($order->getData('internetdata_check'), true);
         $order->setData('internetdata_check', json_encode(['hold' => self::DONE] + $check, JSON_THROW_ON_ERROR));
         $order->addCommentToStatusHistory((string) __('InternetData: held for review.'));
-        if ($order->getId()) {
-            $this->held[(int) $order->getId()] = true;
-        }
     }
 
     /**
-     * Some payment modules save an order as paid, then move it on to processing themselves and save it again. That is no
-     * release, which clears the state the order had before its hold.
+     * Some payment modules move an order on to processing themselves, in the request that placed it or in one days later.
+     * That is no release, which clears the state the order had before its hold.
      */
     private function holdAgain(Order $order): void
     {
-        if (isset($this->held[(int) $order->getId()]) && $order->getState() === Order::STATE_PROCESSING
-            && (string) $order->getHoldBeforeState() !== '') {
+        if ($this->isHeld($order) && $order->getState() === Order::STATE_PROCESSING) {
             $order->setState(Order::STATE_HOLDED)
                 ->setStatus($order->getConfig()->getStateDefaultStatus(Order::STATE_HOLDED));
         }
     }
 
-    /** One process can answer many requests, as Magento's GraphQL application server does. */
-    public function _resetState(): void
+    /** Whether this module holds the order and nobody has released it, whatever state it is in just now. */
+    public function isHeld(Order $order): bool
     {
-        $this->held = [];
+        return $this->step($order) === self::DONE && (string) $order->getHoldBeforeState() !== '';
     }
 
     private function isWaiting(Order $order): bool
     {
+        return $this->step($order) === self::WAITING;
+    }
+
+    private function step(Order $order): string
+    {
         $check = $order->getData('internetdata_check');
-        return is_string($check) && (json_decode($check, true)['hold'] ?? '') === self::WAITING;
+        return is_string($check) ? (string) (json_decode($check, true)['hold'] ?? '') : '';
     }
 
     private function isToBePaidOnline(Order $order): bool
