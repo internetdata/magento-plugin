@@ -2,6 +2,20 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 1.1.1 - 2027-01-02
+
+**Update if you hold orders, or if you take PayPal Payflow Link or Advanced.** A buyer who had paid by Payflow could be told that the payment was declined, and pay twice. An order that a payment module had taken off hold by itself goes back on hold the next time it's saved, so look for those under **On Hold** and release them with **Unhold**.
+
+### Fixes
+
+- Send a buyer back from PayPal Payflow Link or Advanced to the success page when their paid order is on hold ([`0d59776`](https://github.com/internetdata/magento-plugin/commit/0d59776d683a2a63485cac708248f5fbf59f39f9))
+- Keep an order on hold until somebody releases it with **Unhold**, when a payment module or another system sets it to processing, and say so in a note ([`0d59776`](https://github.com/internetdata/magento-plugin/commit/0d59776d683a2a63485cac708248f5fbf59f39f9))
+- Check a customer's app that orders with a token through a payment module's route ([`0d59776`](https://github.com/internetdata/magento-plugin/commit/0d59776d683a2a63485cac708248f5fbf59f39f9))
+- Check a guest who pays with the PayPal, Apple Pay or Google Pay button on a product page ([`0d59776`](https://github.com/internetdata/magento-plugin/commit/0d59776d683a2a63485cac708248f5fbf59f39f9))
+- Never take a trusted proxy's own address for the buyer's ([`0d59776`](https://github.com/internetdata/magento-plugin/commit/0d59776d683a2a63485cac708248f5fbf59f39f9))
+- Release an order that was paid while on hold to processing, no longer to pending ([`d99e3b7`](https://github.com/internetdata/magento-plugin/commit/d99e3b79b9c0bf168a96de9fa67416d2b1633edf))
+- Close an order that is refunded in full while on hold ([`d99e3b7`](https://github.com/internetdata/magento-plugin/commit/d99e3b79b9c0bf168a96de9fa67416d2b1633edf))
+
 ## 1.1.0 - 2027-01-01
 
 ### Features
